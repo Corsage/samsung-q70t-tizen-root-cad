@@ -28,7 +28,9 @@ internal static class TeeProbe
     const string SECIN = D + "section.bin";
     const string SALTIN = D + "salt.bin";
     const string TOCOUT = D + "profctl_teetoc.log";
-    const string SECOUT = D + "profctl_teesection.log";
+    // sdb pull only allows /home/owner/share/tmp/sdk_tools/profctl_[a-z]{1,30}.log,
+    // so the section output has to live beside the working dir, not inside it.
+    const string SECOUT = "/opt/usr/home/owner/share/tmp/sdk_tools/profctl_teesection.log";
 
     const uint TEEC_LOGIN_PUBLIC = 0;
     const uint T_PARTIAL_INOUT = 0x0F;

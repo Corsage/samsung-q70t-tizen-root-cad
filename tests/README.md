@@ -1,5 +1,19 @@
 # tests
 
+## test_foreshell.py
+
+Offline tests for the SDB foothold wrapper and vendored transport. They use a
+loopback callback and a fake `sdb`; no TV is required.
+
+```sh
+python3 -m unittest discover -s tests -p 'test_*.py' -v
+```
+
+The suite covers the injection encoding, the 510-byte limit, `sdb` discovery,
+loopback capture, long-command staging, remote exit-status propagation, the
+legacy `tvroot-app/foreshell.py` launcher, and the rule that an ambiguous
+callback failure must not re-execute the command.
+
 ## agent-crash.sh
 
 Regression test for the boot loop in

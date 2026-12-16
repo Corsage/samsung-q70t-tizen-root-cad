@@ -7,3 +7,10 @@ __pycache__/
 
 # .NET build output (tee-client)
 tools/tee-client/obj/
+tools/tee-client/bin/
+tools/tee-client/out/
+tools/tee-client/*.tpk
+
+# local artifacts and secrets — never commit
+backups/
+artifacts/

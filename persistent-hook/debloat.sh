@@ -11,16 +11,15 @@ LOG=/opt/usr/share/tvroot/debloat.log
 UNITS="acr.service acr.path contents-recognition-service.service \
 vision-data-recognition-service.service vdsystem-update-manager.service \
 org.tizen.remotepc.service background-update.service background-update.path \
-bootmode-system-update.service com.samsung.tv.airplay-service.service \
-com.samsung.tv.airplay-service-2.service hbbtv-service.service \
+bootmode-system-update.service hbbtv-service.service \
 ambient-ua-agent.service"
 
 STOPS="acr acr.path contents-recognition-service vision-data-recognition-service \
 vdsystem-update-manager org.tizen.remotepc background-update background-update.path \
-com.samsung.tv.airplay-service com.samsung.tv.airplay-service-2 hbbtv-service \
+hbbtv-service \
 ambient-ua-agent"
 
-PKGS="org.tizen.ambientapp com.samsung.tv.airplay-app org.tizen.hbbtv"
+PKGS="org.tizen.ambientapp org.tizen.hbbtv"
 
 up() { read u rest < /proc/uptime 2>/dev/null; echo "${u%%.*}s"; }
 
@@ -140,7 +139,7 @@ echo "--- v8 delayed pass done at uptime=$(up)" >> "$LOG"
 echo "--- census:" >> "$LOG"
 for u in acr contents-recognition-service vision-data-recognition-service \
 vdsystem-update-manager org.tizen.remotepc background-update \
-com.samsung.tv.airplay-service hbbtv-service ambient-ua-agent; do
+hbbtv-service ambient-ua-agent; do
   printf '      %s: %s\n' "$u" "$(systemctl is-active "$u" 2>/dev/null)" >> "$LOG"
 done
 if [ -e /run/tvroot-agent.pid ] && kill -0 "$(cat /run/tvroot-agent.pid)" 2>/dev/null; then

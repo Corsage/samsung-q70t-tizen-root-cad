@@ -17,12 +17,31 @@
 
 | Tool | What it does |
 |---|---|
-| `tools/foreshell.py` | SDB injection with capture + wedge recovery. Reads from `TV_IP`. |
+| `tools/foreshell.py` | SDB injection with capture + wedge recovery. Reads `TV_IP`; `tvroot-app/foreshell.py` is a compatibility launcher. |
 | `tools/tvshell_server.py` | Persistent TCP server for the exploit's root shell; 15 s keepalive against Wi-Fi power-save. |
 | `tools/uep-test.sh` | Classifies UEP empirically: exec / `sh file` / `sh -s` / `sh -c "$(cat)"` / source. |
 | `tools/capscan.sh` | Capability-bearing binaries, filtered to the ones that matter. |
 | `tools/tee-client/` | TrustZone client that decrypts the firmware container. |
 | `persistent-hook/build-patch.py` | Same-size patcher for the reader's own boot script. |
+
+Run the foothold wrapper with `TV_IP=10.0.0.60 uv run python tools/foreshell.py 'id'`.
+It retries transport setup only: an ambiguous callback failure is never allowed
+to execute the command a second time, and the TV command's `[exit:N]` status
+becomes the host exit status. On a default-drop host firewall, use
+`--callback-port <port>` and permit that TCP port from the TV; an ephemeral
+callback port otherwise requires a broad firewall allowance.
+
+`--recover N` additionally re-injects when sdb answers `SDB injection exited 1:
+closed`. That answer means the TV closed the shell request itself, so the
+command never ran and a retry cannot duplicate it. A *missing callback* stays
+final at any `N`: the command may already have executed. Always pass TV commands
+in **single** quotes so `$(...)` and backticks expand on the TV, not on the host.
+
+Two on-device notes for this firmware: there is no `timeout` binary (a payload
+using it fails with 127), and any command over 510 injection-argument bytes is
+staged to `/opt/usr/share/tmp/sdk_tools/.samsung-tv-root-capture-<token>.sh` and
+sourced; the staging file is removed at the start of the next staged run, not
+immediately.
 
 ## Quick triage recipe for a new binary
 
