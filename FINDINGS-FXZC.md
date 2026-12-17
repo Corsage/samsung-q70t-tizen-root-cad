@@ -194,42 +194,51 @@ The `exfat_core.ko` hash also matches (`9905f0dd…d48`), pulled from
 `/lib/modules/4.1.10/kernel/exfat_core.ko`. Kept at
 `backups/artifacts/exfat_core.ko`.
 
-## 5.3 The §4 address table is uniformly offset by +0x40
+## 5.3 The §4 address table is correct as written (corrected 2026-12-16)
 
-`USB-EXPLOIT.md` §4 places the exploit's symbols at `VA - 0xc0008000`, but
-this section is a u-boot **uImage** whose payload begins at `0x40`. Doc 04
-warns about exactly this ("Miss that 64-byte header and every address you
-compute is off by 0x40 … enough to patch the wrong instruction"). **§4's
-table is wrong; its prose is right.**
+*The first session recorded the opposite here: that `USB-EXPLOIT.md` §4 was
+uniformly 0x40 too low and had to be shifted. That was wrong and is withdrawn.*
+`lab-exfat/ADDRESSES-FXZC.md` §0 and §5 have the evidence and the cause. The
+short version: the file was read at `VA - 0xc0008000` with no header
+adjustment, so every "real" address the first session published was 0x40 too
+high. The original table is in git (`07a6245`).
 
-Verified against `uImage-2743.bin` with capstone (ARM mode) at the real
-addresses — each by an independent, unique signature:
+Every entry of §4 decodes as documented at the address as written, asserted on
+raw words by `lab-exfat/selfcheck.py`:
 
-| Symbol | §4 | **Real (FXZC)** | Evidence |
-|---|---|---|---|
-| ~~`ldm ip` gadget~~ | `0xc05455bc` | ~~`0xc05455fc`~~ | ❌ **RETRACTED — see 5.7.** That word is CJK font-table data decoded as an instruction |
-| copy window | `0xc010f424` | **`0xc010f464`** | `mov r2,r4 ; mov r1,ip ; mov r0,r6 ; blx r3` — unique in 7 MB |
-| `memcpy` | `0xc020b120` | **`0xc020b160`** | `push {r0,r4,lr}`, `subs r2,r2,#4`, `ands ip,r0,#3`, `ands ip,r1,#3` |
-| `v7_coherent_kern_range` | `0xc001d808` | **`0xc001d848`** | `mrc p15,0,r3,c0,c0,1` (CTR) → `mcr p15,0,…,c7,c11,1` (DCCIMVAC) loop |
-| `call_usermodehelper` | `0xc003b87c` | **`0xc003b8bc`** | prologue + `subprocess_info` setup; `0x20`/`0xd0` split on `wait` |
-| post-copy saver | `0xc04b35d0` | **`0xc04b3610`** | `str r1,[r4,#0x18] ; sub sp,fp,#0x1c ; ldm sp,{r4,r5,r6,r7,fp,sp,pc}` |
-| flush wrapper | `0xc00128ec` | **`0xc001292c`** | `add r1,r4,#0x1c ; mov r0,r4 ; bl 0xc001d848` |
-| cave | `0xc0008358` | **`0xc0008398`** | zero-fill census: **3240 bytes**, the only region that size — matches the doc's "3240 zero bytes" |
-| cave dest / `SAVE_IP` / `FAKE_SP` | various | ❌ **unverified** | derived from doc offsets + the retracted gadget, so void — see 5.7 |
-| `schedule_timeout_uninterruptible` | `0xc05330e0` | `0xc0533120` | uniform shift (not signature-checked) |
-| UEP gate | `0xc01de028` | `0xc01de048` | uniform shift — **do not patch**, see 06 |
+| Symbol | VA | Evidence |
+|---|---|---|
+| `ldm ip,{r2,r3,r4,r7,r8,r9,sl,sp,lr,pc}` | `0xc05455bc` | word `0xe89ce79c`, the only one in the image |
+| copy window | `0xc010f424` | `mov r2,r4 ; mov r1,ip ; mov r0,r6 ; blx r3` — unique in 7 MB |
+| copy-window epilogue | `0xc010f200` | `mov r0,r5 ; sub sp,fp,#0x28 ; ldm sp,{r4-r11,fp,sp,pc}` |
+| `memcpy` | `0xc020b120` | `push {r0,r4,lr}`, `subs r2,r2,#4`, `ands ip,r0,#3` |
+| `v7_coherent_kern_range` | `0xc001d808` | `mrc p15,0,r3,c0,c0,1` (CTR) |
+| `call_usermodehelper` | `0xc003b87c` | function entry |
+| post-copy saver | `0xc04b35d0` | `str r1,[r4,#0x18] ; sub sp,fp,#0x1c ; ldm sp,{r4-r7,fp,sp,pc}` |
+| flush wrapper | `0xc00128ec` | `add r1,r4,#0x1c ; mov r0,r4 ; bl 0xc001d808` |
+| `schedule_timeout_uninterruptible` | `0xc05330e0` | function entry |
+| UEP gate | `0xc01de028` | function entry; its identifying strings are in the image — **do not patch**, see 06 |
+| cave | `0xc0008358..0xc0009000` | 3240 zero bytes; live code resumes at `0xc0009000` |
+| cave dest / `SAVE_IP` / `FAKE_SP` | `0xc00083d8` / `0xc0008d00` / `0xc0008e00` | inside the cave, zero in the image |
 
-Six are signature-verified **and** confirmed to sit inside a real function (a
-`mov ip,sp ; push {...}` prologue within the preceding `0x2000` bytes); every one
-is exactly `+0x40`. See 5.7 for what the seventh turned out to be.
+**The first session's figures (`0xc010f464`, `0xc020b160`, `0xc001d848`,
+`0xc003b8bc`, `0xc04b3610`, `0xc001292c`, cave `0xc0008398..0xc0009040`,
+`0xc0533120`, `0xc01de048`) must not be used.** They are the bytes 0x40 on
+from each real one: 16 instructions into a function, and a cave that overruns
+live code by 64 bytes.
 
-## 5.4 No symbol source exists on this TV
+## 5.4 Symbol sources on this TV
 
-`/proc/kallsyms` does not exist, there is no `System.map`, `dmesg` exposes no
-symbols, and the image is stripped (no ELF header at `0x0` or `0x40`, no
-`__symtab`). `kptr_restrict` is `0` and `/proc/modules` leaks module
-addresses. **Kernel symbols must be derived by disassembly**, which is what
-5.3 did. `pip` cannot reach the corporate mirror — install `capstone` with
+`/proc/kallsyms` does not exist, there is no `System.map`, and `dmesg` exposes
+no symbols. `kptr_restrict` is `0` and `/proc/modules` leaks module addresses.
+
+*(Correction 2026-12-16: the first session headed this section "No symbol
+source exists on this TV". The image has no ELF symbol table, but it does carry
+the kernel's export table — see 5.8. Its `HANDOFF.md` also said "every `bl` is
+`0xebfffffe`": the image has 95,645 `bl` instructions with real targets and no
+such word; that is true of the `.ko`, not the kernel.)*
+
+`pip` cannot reach the corporate mirror — install `capstone` with
 `--index-url https://pypi.org/simple` into a venv.
 
 ## 5.5 The vulnerability, at the instruction level
@@ -248,61 +257,86 @@ addresses. **Kernel symbols must be derived by disassembly**, which is what
 `num_ext` is never validated, so the store walks past the destination and
 over the caller's saved registers. That is the whole primitive.
 
-Corrected model (verified by disassembly of `0x1bc4–0x1c94`): `0x1c4c mla r5,
-r3(#0x1e), r5, r4` / `0x1c50 sub r5, r5, #0x1e` give `end = dest + 30*(n-1)`, so
-the loop is `n-1` iterations; each element restarts at `dest`
-(`0x1c6c mov r3, r4`) and terminates on NUL. The destination `r4` is a **caller
-stack buffer**, `count_dos_name_entries` (`0x1fc4`) doing `sub sp, sp, #0x24`.
-`num_ext = 67` ⇒ 66 iterations ⇒ 1980 bytes, reaching all ten saved-register
-slots. Reproduced independently by `lab-exfat/simloop.py`. The copy leg is raw
-16-bit (`ldrh`/`strh`) but each element stops at its first NUL.
+Corrected model (verified by disassembly of `0x1bc4–0x1c94`, and asserted on
+raw words in `selfcheck.py`): `0x1c4c mla r5, r3(#0x1e), r5, r4` / `0x1c50 sub
+r5, r5, #0x1e` give `end = dest + 30*(n-1)`, so the loop is `n-1` iterations.
+Each element is written to **its own 30-byte slot** (`0x1c6c mov r3, r4` sets
+the cursor, `0x1c70 add r4, r4, #0x1e` advances the slot end) and terminates on
+NUL. `num_ext = 67` gives 66 iterations and 1980 bytes, reaching all ten
+saved-register slots. Reproduced independently by `lab-exfat/simloop.py`. The
+copy leg is raw 16-bit (`ldrh`/`strh`) but each element stops at its first NUL.
 
-## 5.6 Still open — and this is the risk
+*(Correction 2026-12-16: the first session put the destination in
+`count_dos_name_entries`. It is `ffsReadDir`'s `uni_name` at `fp - 0x230` — the
+`sub r3, fp, #0x230` at `0x2a14` is the argument — and the vulnerable function
+is reached only through the filesystem function table (`ldr r4, [ip, #0x1c] ;
+blx r4` at `0x2a38`). The frame and the live registers at the pop are in
+`lab-exfat/ADDRESSES-FXZC.md` §3.)*
 
-The write-up gives the *shape* of the trigger (`uniname = fp − 560`,
-`ip = uniname + 1420`, `num_ext = 67`, 30 bytes/entry, ≥19 arms it) but **not
-the exFAT structure that produces it**. The generator and reference blob
-(`build-nikem-usb.py`, `simloop.py`, `cave-nikem.bin`) were stripped by
-`SANITIZATION.md` ("disk images, compiled payloads"). Rebuilding that
-filesystem is the remaining work, and its failure mode is documented as a
-**boot loop** at `num_ext = 70`. Nothing has been written to the TV as root,
-and no image has been built.
+## 5.6 Still open — the hardware run
 
-## 5.7 The write-up's ROP gadget does not exist on this kernel — chain retracted
+The write-up gives the trigger geometry (`uniname = fp − 560`, `ip = uniname +
+1420`, `num_ext = 67`, 30 bytes per entry, ≥19 arms it). Its builder, blob and
+images (`build-nikem-usb.py`, `cave-nikem.bin`, `nikem-usb*.img`) were stripped
+by `SANITIZATION.md` ("disk images, compiled payloads"), so the USB image has
+to be rebuilt — upstream's tooling is the starting point (see `HANDOFF.md`).
+`lab-exfat/exfatgen.py` builds a checksum-valid exFAT image; it is not yet the
+trigger. The failure mode is documented as a **boot loop** at `num_ext = 70`.
+Nothing has been written to the TV as root, to the stick, and no trigger image
+has been built.
 
-`USB-EXPLOIT.md` §4 names an `ldm ip, {r2,r3,r4,r7,r8,r9,sb,sl,sp,lr,pc}` gadget
-at `0xc05455bc`, i.e. the word `e8 9c e7 9c` (`0x9ce7 0x9ce8`). Under the
-`+0x40` shift that is `0xc05455fc`, which capstone does decode to exactly that
-instruction. **But the surrounding bytes are not code:**
+## 5.7 WITHDRAWN — "the write-up's ROP gadget does not exist"
 
-```
-0xc05455e0: da9cd99c dc9cdb9c de9cdd9c e09cdf9c e29ce19c e49ce39c e69ce59c e89ce79c
-```
+*The first session retracted the `ldm ip` gadget, `ip = uniname + 1420`,
+`DEST`, `FAKE_SP` and the whole chain here. That retraction was wrong and is
+withdrawn. The original text is in git (`07a6245`).*
 
-an ascending run of UTF-16 units (`0x9cda, 0x9cd9, 0x9cdc, …, 0x9ce6, 0x9ce5,
-0x9ce8, 0x9ce7`) — a font / code-point table. Evidence over
-`0xc0544000..0xc0546000`:
+What is true: `0xc05455bc` is a word (`0xe89ce79c`) inside a table of
+big-endian code points, not inside a function. What does not follow: that it
+is unusable. The CPU does not check whether an address is "inside a function".
+The word is in executable memory, 4-byte aligned, and decodes to exactly
+`ldm ip, {r2,r3,r4,r7,r8,r9,sl,sp,lr,pc}`. That makes it a gadget.
 
-- **0** ARM function prologues in the whole region
-- `cond == AL`: **153/2048** there vs **221/256** in a known code region
-- a full-image scan for an `ldm` from an attacker-influenced base (`ip`/`r12`),
-  **inside a real function**, loading `r2`,`r3` (the `memcpy` arguments) and
-  `pc` returns **nothing**
+The first session's tests did not test the thing in question:
 
-So the chain, `ip = uniname + 1420`, `uniname = fp − 560`, the cave
-destination, `SAVE_IP` and `FAKE_SP` are **not reproducible from published
-material**. A run of CJK code points naturally produces small, dense register
-lists, and that is how the misread survived several cross-checks; the fatal
-signal was that §5.1's slot table (`r4,r5,r6,…`, the post-copy saver's frame)
-disagrees with the gadget's list, which should have been treated as a
-contradiction rather than reconciled.
+- "0 function prologues in the region" and "cond == AL 153/2048 there vs
+  221/256 in code" classify a *region* as data. A gadget is one word.
+- "No `ldm` from a controllable base inside a real function loading r2, r3
+  and pc": true (there are 45 `ldm ip` words with condition AL in the whole
+  image, about what random data gives) and irrelevant, by the same argument.
+- Its own listing showed the exact word decoding to the exact instruction at
+  `0xc05455fc`, its label for the bytes that are really at `0xc05455bc`.
 
-**Lesson: verify a named gadget exists as code, inside a function, before
-building anything on it.** Address, decode and *context* are three separate
-checks.
+It also misreported the census: "31,228 LDM-from-`ip` encodings, nearly all
+ordinary epilogues" — those are `ldm sp` (31,250 with condition AL); epilogues
+load from `sp`.
 
-This does not diminish 5.2 or 5.3: the kernel artifact is byte-identical to the
-researched one, and six real code sites confirm the `+0x40` shift. It means the
-write-up's *gadget* choice does not apply to `T-NKMAKUC-2743.0` — `cave-nikem.bin`
-from upstream would settle it immediately, since the blob contains the real one.
+**Lesson (replacing the first session's): a named gadget needs three checks —
+the address is right, the bytes there decode to the instruction, and the
+memory is executable. "Is it inside a real function?" is not one of them, and
+a mapping mistake can make all of them pass on the wrong bytes.**
+
+What remains genuinely open is unchanged by this section: the chain has not
+been run on this TV.
+
+## 5.8 The kernel's export table is in the image
+
+*(Added 2026-12-16.)* The kernel has no ELF symbol table, but it exports
+symbols to modules, and each export is an 8-byte `{value, name}` record inside
+the image. `kernelimage.exported_symbols()` reads 8,842 of them. It is a symbol
+source that needs no disassembly, and a fourth independent confirmation of the
+address mapping, because the table names the write-up's addresses:
+
+| Exported symbol | Record | Value = §4 |
+|---|---|---|
+| `call_usermodehelper` | `0xc0603a08` | `0xc003b87c` |
+| `memcpy` | `0xc0606e58` | `0xc020b120` |
+| `v7_coherent_kern_range` | `0xc060a6a8` | `0xc001d808` |
+| `schedule_timeout_uninterruptible` | `0xc0608510` | `0xc05330e0` |
+
+`selfcheck.py` asserts these four. Look one up with
+`mapping_test.py <uImage> --symbol <name>` (for example `commit_creds` =
+`0xc0046198`, `prepare_kernel_cred` = `0xc00467e0`). The gadget sites, the
+copy window, the savers and the UEP gate are not exported symbols; those rest
+on the signature assertions in 5.3.
 
