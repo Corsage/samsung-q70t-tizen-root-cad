@@ -340,3 +340,49 @@ address mapping, because the table names the write-up's addresses:
 copy window, the savers and the UEP gate are not exported symbols; those rest
 on the signature assertions in 5.3.
 
+
+## 5.9 Measured 2026-12-16: no debloat survives a reboot on this TV
+
+Read-only through the foothold at uptime 395 s, after a reboot:
+
+```
+uid=901(sdk) … context="System"
+/run/.tvroot-hook, /run/.tvroot-debloat:  No such file or directory
+/opt/usr/share/tvroot:                     No such file or directory
+effe97f8ec948a15962fc8a1b85a4e1e446352b8c5caae703e1ed0684425e33c  /etc/profile.d/bash_prompt_custom.sh
+masks 0
+acr.service active
+hbbtv-service.service inactive
+background-update.service active
+contents-recognition-service.service active
+vision-data-recognition-service.service active
+com.samsung.tv.airplay-service.service active
+```
+
+`effe97f8…` is the vendor hash of that file. There has never been a boot
+hook on this TV and `/opt/usr/share/tvroot` does not exist, so the first
+session's "debloat … persists without root" (its §5.1 had already measured
+that it cannot) was carried over from the reference unit. Installed apps
+persist; nothing else does. `background-update.service` is active.
+
+## 5.10 Foothold behaviour, measured
+
+`sdb` stayed connected and `sdb shell "0 applist"` answered throughout, while
+injections failed with `SDB injection exited 1: closed` and no callback.
+After the TV rebooted: first injection worked (uptime 362 s), second worked
+(395 s), third refused, and a daemon restart after a 45 s settle did not
+recover it. So it is about two operations per TV boot, and a host-side
+restart is not the cure the first session's notes suggest.
+
+## 5.11 The image is built and verified (2026-12-16)
+
+`../build/nikem-usb.img`, sha256
+`03a937f4e7ac0e19ea5bab06b63ef246c34bd29adca70fcb8e21e7589db0611d`, built
+with upstream's `build-nikem-usb.py --profile nikem --beacon
+10.0.0.72:38000`. Verified with `lab-exfat/verify_trigger.py` (72/72, own
+parser and own replay of the driver loop) and with upstream's `simloop.py`
+on the extracted partition, which reproduces `USB-EXPLOIT.md` §5.1's
+recorded output line for line. A rebuild gives a byte-identical trigger
+partition. The builder's own "simloop verification" step reads the MBR
+instead of the partition and passes vacuously. Not run on the TV. The one
+figure still taken on trust is `ip = uniname + 1420` (`HANDOFF.md` §6.1).

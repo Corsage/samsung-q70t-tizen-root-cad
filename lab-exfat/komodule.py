@@ -109,7 +109,8 @@ class KernelModule:
         """Capstone instructions for ``symbol + start``."""
         from capstone import Cs, CS_ARCH_ARM, CS_MODE_ARM   # optional dependency
         value, size, _shndx = self.symbol(symbol)
-        count = (size - start) // 4 if count is None else count
+        start = start or 0
+        count = min((size - start) // 4 if count is None else count, (size - start) // 4)
         code = self.data[self.file_offset(symbol, start):][:4 * count]
         return list(Cs(CS_ARCH_ARM, CS_MODE_ARM).disasm(code, value + start))
 

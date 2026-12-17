@@ -104,7 +104,11 @@ loaded by `ffsReadDir` as `ldr r4, [ip, #0x1c] ; blx r4` (`0x2a38`).
 ```
 
 `num_ext = 67` gives 66 elements, **1980 bytes**, each element in its own
-30-byte slot at `uniname + 30*i`, each cut short at its first NUL unit.
+30-byte slot at `uniname + 30*i`. A NUL unit **is stored** and ends its
+element (the units after it in that slot are never written); an element with
+no NUL gets a NUL at the slot end, which the next element then overwrites.
+Before each element the entry's type byte must be `0xC1` (`exfat_get_entry_type`
+returns `0x202` for exactly that; anything else and the loop bails).
 `num_ext >= 19` reaches the saved registers. **`num_ext = 70` boot-looped the
 reference TV** — 67 is the field-validated value, not a range.
 
@@ -134,19 +138,61 @@ is the write-up's `+520 … +556` table exactly.
 
 `r7` is the `dir_entry_t` that `FsReadDir` passes through from `exfat_readdir`,
 i.e. memory the overflow has covered. With the write-up's layout that makes
-`ip = uniname + 1420`, the first byte of the `ldm` frame. The figure 1420 is
-the write-up's (validated by its hardware run on the reference set, whose
-modules are byte-identical); `exfat_fs.ko` is not in `backups/`, so it is not
-re-derived here.
+`ip = uniname + 1420`, the first byte of the `ldm` frame, i.e. `de` at
+`uniname + 636`. **The figure 1420 has not been derived from this TV's
+bytes.** Upstream measured `fp+0x35c` under a kernel debugger in its lab,
+which runs a different pair of modules (`exfat_core.ko a96d482e…`,
+`exfat_fs.ko a6a21fc5…`); upstream's lab findings say so themselves. This
+TV's `exfat_core.ko` gives `ip = r7 + 0x310` (above), but where `exfat_readdir`
+puts `de` is in `exfat_fs.ko` (this TV's: `ecba9abb…`), which is not in
+`backups/`. The write-up's hardware run on the reference set is the evidence
+for 1420 here. Pull the module and read it (`HANDOFF.md` §6.1).
 
-Two things the driver does **after** the overflow, before the pop:
+### The success-path gate (what must be true for `ip` to be the payload)
+
+`ip = r7 + 0x310` is set only on the path `0x2be0..0x2c2c`, which runs when the
+file passes the driver's name check. On a mismatch the code goes back to
+scanning (`b 0x2894`) and returns later with a meaningless `ip`, so the chain
+cannot work. From the module:
+
+* After the overflow, `nls_uniname_to_cstring(sb, de, uniname)`
+  (`0x9018`) converts the name into `de.Name`: **at most 255 units**, or
+  fewer if a NUL unit comes first (`r6 = uniname + 0x1fc` bounds the loop).
+  Each unit becomes 1–6 bytes (`convert_uni_to_ch`: 1 for `<= 0x7f`, else the
+  charset's `uni2char` with room for 6). The trigger's units are all
+  `0x8000..0x80fe`, so with UTF-8 this writes 765 bytes: `uniname+636 …
+  +1401`, ten bytes short of the `strd` region and nineteen short of the
+  frame at 1420. **If `de` were 19 bytes higher, the gate's own conversion
+  would destroy the frame.** That margin is another reason 1420 must be read
+  from this TV's module.
+* `nls_cstring_to_uniname(sb, uniname, de, &lossy)` (`0x90b4`) decodes the
+  string back into `uni_name` (so `uniname+0 … +520`
+  is rewritten after the overflow; harmless), applies the volume's up-case
+  table (identity for these units), stops at **255** characters
+  (`cmp r7, #0xff`), stores that count as `name_len` at `uniname+0x202`
+  (`fp-0x2e`) and `calc_checksum_2byte` of the up-cased copy as `name_hash`
+  at `uniname+0x200` (`fp-0x30`).
+* The check at `0x2aac..0x2ac8`: the stream entry's `NameHash` (byte 4) must
+  equal `name_hash` and its `NameLength` (byte 3) must equal `name_len`.
+* `calc_checksum_2byte` (`0x2d90`): `lsr r3,r0,#1 ; orr r3,r3,r0,lsl #15 ;
+  uxtah r3, byte, r3` — rotate right one, add byte — the same transform as
+  the entry-set checksum.
+
+So the trigger's stream entry must carry `name_len = 255` and
+`name_hash = hash(first 255 units as stored)`, which is what upstream's
+builder does, and `verify_trigger.py` recomputes from the image.
+
+The other things the driver does **after** the overflow, before the pop:
 
 * `strd r0, r1, [ip, #-8]` (`0x2c08`) rewrites `uniname+1412..1419`. Harmless
   to a frame at `[ip, ip+40)`; it would destroy the `lr`/`pc` of a
   decrement-before `ldm`.
-* It converts the name into the `dir_entry_t` (`nls_uniname_to_cstring`,
-  landing around `uniname+636`), and rewrites the start of `uni_name`. Chain
-  data must stay out of those regions; the write-up keeps it at `+1420…`.
+* The two conversions above: `uniname+0 … +520` and `uniname+636 … +1401`.
+
+Chain data must stay out of those regions; the builder keeps it at
+`+1420…`, and the first frame's `r4` carries the one deliberate NUL unit
+(its high half), so `r7`/`r8` after it in the same slot are never written.
+Both are unused.
 
 ### Entry-set checksum (required)
 
@@ -169,6 +215,17 @@ about whether an address is usable.
 The frame is `[ip, ip+40)`, increment after: `r2` at `ip+0`, `r3` (=`memcpy`)
 at `+4`, `r4` (copy length) at `+8`, `r7`,`r8` at `+12`,`+16`, `r9` at `+20`,
 `sl` at `+24`, `sp` at `+28`, `lr` at `+32`, `pc` (copy window) at `+36`.
+
+### The stage may pass `envp = NULL` on this kernel
+
+Upstream's stage calls `call_usermodehelper(path, argv, NULL, 0)`. In mainline
+with `CONFIG_COMPAT`, `do_execve`'s `count()` would treat a NULL `envp` as a
+compat pointer and fault. This kernel's `count()` (`0xc0103b58`, reached from
+`do_execveat_common` `0xc0103cd0` at `0xc0104184`) starts with
+`subs r6, r0, #0 ; beq → return 0`: a NULL array is an empty environment and
+the exec proceeds. (Path read from the image: `call_usermodehelper`
+`0xc003b87c` → setup `0xc003b1d0` → work `0xc003b93c` → async `0xc003b9ac`
+→ `do_execve` `0xc0104354`.)
 
 ---
 
@@ -229,6 +286,7 @@ still needs `r0–r3`.
 
 ```
 python3 lab-exfat/selfcheck.py            # stdlib only; must print ALL CHECKS PASS
+python3 lab-exfat/verify_trigger.py ../build/nikem-usb.img   # a built image; 72 checks
 python3 lab-exfat/mapping_test.py backups/artifacts/uImage-2743.bin --symbol commit_creds
 /tmp/venv-cs/bin/python lab-exfat/mapping_test.py backups/artifacts/uImage-2743.bin
 /tmp/venv-cs/bin/python lab-exfat/pivot_scan.py  backups/artifacts/uImage-2743.bin
