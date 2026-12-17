@@ -46,7 +46,7 @@ real, cleanup (§6).
 | USB stick | Lexar, ~8.0 GB, serial `AAZA479EWIPW7QPS`. **Now carries the trigger image** (§2.7). Never mount it on a PC or Mac afterwards. Rewriting it needs `sudo` |
 | Firewall | `allow from 10.0.0.60 to any port 38000 proto tcp` |
 | Firmware archive | `/home/jchowdhary/Downloads/T-NKMAKUC.zip` (1.69 GB, one encrypted `upgrade.msd`) |
-| Repo | A clone of `github.com/cfloinc/samsung-tv-tizen-root`, whose author's own TV (a **FXZA**) is the "reference unit". `backups/` is gitignored (it holds this TV's DUID and the signing password) |
+| Repo | A fork of the upstream author's `github.com/cfloinc/samsung-tv-tizen-root`, whose author's own TV (a **FXZA**) is the "reference unit". Pushed to **`github.com/Corsage/samsung-q70t-tizen-root-cad`** (remote `origin`, public); the upstream author's repo is kept as remote `upstream`. `backups/` is gitignored and never pushed (it holds this TV's DUID and the signing password) |
 | Upstream tooling | `../upstream-tvroot` = `gtalusan/samsung-tv-usb-root` @ `f05e957` (has `build-nikem-usb.py`, the builder stripped from this repo) |
 | Build output | `../build/` (image, logs, the second stage) — outside the git repo |
 
@@ -363,7 +363,9 @@ backups/artifacts/                  uImage-2743.bin, exfat_core.ko, exfat_fs.ko,
 * Remove the UFW rule for port 38000 when done with the TV.
 * `sdb kill-server` leaves the TV connection clean.
 * The user must add Twizen inside TizenBrew (`@jjg0/twizen`) — manual step.
-* Nothing has been committed to the remote. The FXZC notes name this TV's
-  DUID; scrub before any push to the upstream author's repository.
+* **The fork is public.** It names this TV's DUID in one line of
+  `FINDINGS-FXZC.md`, plus LAN addresses and the stick's serial. None is a
+  credential; strip them before opening a pull request against the upstream
+  author's repository.
 * The first session's `p2` payload (dropbear, keys) is not in the repo; if
   dropbear is wanted, it has to be rebuilt.

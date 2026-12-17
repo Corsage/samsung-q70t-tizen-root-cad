@@ -5,6 +5,16 @@ encrypted firmware container, the TrustZone decryption path, kernel recovery,
 address derivation, UEP, the capability model, the boot chain, and what actually
 survives a reboot.
 
+> **About this fork (`Corsage/samsung-q70t-tizen-root-cad`).** Everything
+> below is the upstream author's work on his own TV, a QN65Q70T**AFXZA**. This
+> fork adds a second set of the same model on the same firmware, a Canadian
+> **QN65Q70TAFXZC**, rooted on 2026-12-16 with the write-up's own USB chain.
+> Start with [`ROOT-FXZC.md`](ROOT-FXZC.md) (what was run and what was seen),
+> then [`HANDOFF.md`](HANDOFF.md) (state, risks, next steps) and
+> [`lab-exfat/ADDRESSES-FXZC.md`](lab-exfat/ADDRESSES-FXZC.md) (the evidence
+> behind every address). On that second TV nothing persistent is installed:
+> the root lasts one boot, on demand, with the stick in.
+
 The first fully documented target is a **QN65Q70TAFXZA** (2020 Q70T, NIKEM,
 Tizen 6.0, kernel 4.1.10, ARMv7) on firmware **`T-NKMAKUC-2743.0`** (kernel built
 **2026-07-02**). It now roots itself and re-applies its debloat **as root ~0.73 s
