@@ -267,7 +267,65 @@ none tried yet: `sdb push` to `/home/owner/share/tmp/sdk_tools/` (persistent,
 does not use port 38000), or a second `nc` on a port of your choosing with
 `cat > FILE`.
 
-### 6.2 The user's decisions, in the root shell
+### 6.2 What the upstream author did once he had root
+
+From his own record (`FINDINGS.md` §16–§22 and §26, `WRITEUP.md` §2,
+`docs/loopback-uep.md`, `docs/uep-bypass.md`, the git history):
+
+1. **Day of root (2026-10-21).** `id`, `uname -a` — the same `bash-3.2#`
+   and the same `uid=0(root) … context="_"` as here — then the debloat by
+   hand, and establishing which mechanisms survive: `systemctl mask` fails
+   on the read-only `/etc`; masks in `/run/systemd/system` work but are
+   tmpfs; `ConditionPathExists` markers in `/opt` persist (§16).
+2. **The stick's second stage never worked for him either.** "stage1
+   auto-execution: still never field-verified … did not produce
+   proof.txt" (§18.2). Longer stage commands pushed the cave past 547
+   bytes, hence `num_ext = 70`, hence boot loops (§18.1). His later notes
+   give the reason: reads of the crafted mount hang and stall every
+   mount-table walker (`docs/loopback-uep.md`, "Why the stick had to go").
+3. **Persistence (2026-10-22 to 24).** The 776-byte in-place patch of
+   `/etc/profile.d/bash_prompt_custom.sh` on the raw rootfs partition, with
+   `sh -c "$(cat …)"` to get around UEP's script check; debloat verified at
+   boot + 0.74 s with no stick (`WRITEUP.md` §8–§10).
+4. **Root without SSH: the command agent (2026-10-24).**
+   `persistent-hook/agent.sh`, started by the boot hook, runs job files from
+   `/opt/usr/share/tvroot/cmd/in/` as root by content. The foothold user
+   drops a file in; root executes it. Still his everyday route.
+5. **SSH: yes, with the signature check patched — then switched off by
+   default.**
+   * An unsigned SSH server needs UEP down. His first idea (`nikem-uep`:
+     overwrite the verifier's entry at `0xc01de028`) was never run on the
+     Q70T; a Q90T owner reported it boot-looping there (§17.1).
+     **Upstream's builder still ships that variant; do not use it.**
+   * What worked (2026-10-26, §22.5c): force the verifier's three
+     `ldr r3,[r3]` gates (`0xc01de10c`, `0xc01de23c`, `0xc01de524`) to
+     `mov r3,#0`, RAM-only, written by the exploit's own kernel stage; then
+     a static `dropbearmulti` under `/opt/bin`, host keys under
+     `/opt/etc/dropbear` passed with `-r` (`-R` would write to the read-only
+     `/etc/dropbear`), key-only login, port 22. Verified, then made to
+     happen "at every cold boot, no USB stick" by firing the image from a
+     loop device.
+   * 2026-11-09 he made the boot-time fire opt-in and left it **off**: the
+     parked task cannot be frozen and breaks standby (§26). Default boots
+     give masks, hosts sinkhole and agent, no UEP patch, no SSH.
+     `persistent-hook/fire-uep.sh` brings SSH up on demand; reboot after.
+6. Also a hand-built kernel module that reads live kernel memory
+   (2026-10-27), research only.
+
+All three of his gate sites hold `ldr r3,[r3]` in this TV's kernel image
+and `s_uepStatus` (`0xc069342c`) is 1 there.
+
+**What that means for this TV.** SSH here needs the signature check patched
+by the kernel stage itself: there is no user-space route to kernel memory on
+this firmware (`sdp_mem` is dead, `WRITEUP.md` §12). So it means a rebuilt
+image whose stage writes the three gates. The stage grows, and the cave must
+stay within 547 bytes to keep `num_ext = 67`, so the second-stage search has
+to go — it cannot work here anyway. The SSH server and its keys go onto
+`/opt` beforehand through the foothold. The check then stays down for that
+boot only. From his notes: with the stick in, do not put the TV into
+standby; cold-boot it instead.
+
+### 6.3 The user's decisions, in the root shell
 
 Nothing below has been done.
 
@@ -277,8 +335,10 @@ Nothing below has been done.
   is the upstream author's procedure for his set; on this TV the vendor file's
   hash matches what the script requires (`effe97f8…`). It writes to a
   partition raw: read it, and its rollback, before running it.
-* **Unsigned binaries** (dropbear, modules): needs the UEP gate patched, i.e.
-  the `nikem-uep` image or an in-memory patch from the root shell.
+* **Unsigned binaries** (an SSH server, kernel modules): needs the
+  signature check patched by the kernel stage, in a rebuilt image (§6.2,
+  "What that means for this TV"). Not upstream's `nikem-uep` variant, and
+  not from the root shell.
 * **The debloat for real**: `persistent-hook/debloat.sh`, once the hook exists.
 * **Cleanup**: done — the two stray empty files were removed from the root
   shell.
@@ -291,7 +351,7 @@ Nothing below has been done.
   instead of the now field-proven 67, one file on `/opt`. Gains: no write
   into memory that is not the thread's own.
 
-### 6.3 When done with a session
+### 6.4 When done with a session
 
 Reboot the TV **without the stick** (clears the parked thread and the
 volume's locks). Take the stick out if root-at-boot is not wanted.
