@@ -1,8 +1,9 @@
 # HANDOFF — Samsung QN65Q70TAFXZC (T-NKMAKUC-2743.0) rooting project
 
-State of the work as of 2026-12-16, second session. Written for another agent
-picking this up cold. Read `lab-exfat/ADDRESSES-FXZC.md` after this; it holds
-the evidence for everything technical said here.
+State of the work as of 2026-12-16, after the first successful run. Written
+for another agent picking this up cold. Read `ROOT-FXZC.md` for what was run
+and seen, and `lab-exfat/ADDRESSES-FXZC.md` for the evidence behind every
+technical claim.
 
 **The first session's version of this file is in git (`07a6245`). Its central
 technical conclusion was wrong. §3 lists the withdrawn claims; do not rebuild
@@ -12,27 +13,23 @@ on anything from that file without checking it against §3.**
 
 ## 0. The one-paragraph summary
 
-Root on this TV: **not yet. The USB image is built and verified two independent
-ways, and every figure in the chain is now derived from this TV's own
-bytes.** The repo's own write-up (`USB-EXPLOIT.md`) has a complete chain for
-this exact kernel image, and every address in it is correct. The first
-session retired that chain after "correcting" its addresses by 0x40 and
-deciding its key gadget was "data, not code". Both were mistakes: a file
-offset was given an address 0x40 above the real one. The image is in
-`../build/nikem-usb.img` (§2.6), it passes `lab-exfat/verify_trigger.py`
-(72/72) and upstream's simulator reproduces the write-up's recorded output
-line for line. `ip = uniname + 1420` is confirmed from `exfat_fs.ko` (§2.5).
+**This TV is rooted, on demand.** On 2026-12-16 the USB image built from the
+repo's own write-up gave a root shell (`uid=0(root) gid=0(root) context="_"`,
+`ROOT-FXZC.md`). The chain is the documented one: the exFAT `num_ext`
+overflow, `ffsReadDir`'s saved registers, the `ldm ip` gadget at
+`0xc05455bc`, a copy into the kernel cave, and `call_usermodehelper` running
+a signed `/bin/bash`. Every address in it is correct as written in
+`USB-EXPLOIT.md`; the first session had retired that chain over a mapping
+error. Root lasts for one boot: **nothing persistent has been installed.**
+With the stick in, the trigger fires at every boot and a root shell arrives
+on the host's listener.
 
-**Open before the run: the documented chain overruns the kernel stack.** A
-1980-byte overflow ends 272 bytes past the top of the scanning thread's
-8 KB kernel stack, in memory that is not the thread's own (§5.1). The
-write-up's one run on an identical TV survived it. A variant that stays
-inside the stack is possible but is not built (§6.1). **Nothing has been
-written to the stick.**
+Known cost of the chain, carried on every run: a 1980-byte overflow ends
+272 bytes past the top of the scanning thread's kernel stack (§5.1). The
+first run showed no kernel fault line in the log; that is one data point.
 
-Debloat: **measured 2026-12-16, six minutes after a reboot, none of it
-survived.** No boot hook, no masks, ACR and the other telemetry services
-running (§2.1). The apps that were installed are still installed.
+Still the user's decisions: persistence, unsigned binaries, the debloat for
+real, cleanup (§6).
 
 ---
 
@@ -41,29 +38,32 @@ running (§2.1). The apps that were installed are still installed.
 | | |
 |---|---|
 | TV | Samsung **QN65Q70TAFXZC**, 10.0.0.60, platform `20_NIKEM_QTV`, Canada |
-| Firmware | `T-NKMAKUC-2743.0`, Tizen 6.0, Linux 4.1.10, ARMv7 |
+| Firmware | `T-NKMAKUC-2743.0`, Tizen 6.0, Linux 4.1.10, ARMv7. `/bin/bash` is 3.2; `/bin/sh` is bash |
 | Host | 10.0.0.72 (this machine); the TV's Developer Mode points at it |
 | sdb | `sdb connect 10.0.0.60:26101`. Injections come in a small budget that refills with time (§9) |
-| Shell | `tools/foreshell.py --tv 10.0.0.60 --callback-port 38000 '<cmd>' <secs>` as `uid 901` |
-| USB stick | Lexar, ~8.0 GB, serial `AAZA479EWIPW7QPS`, label `TVROOT`, empty. **Plugged into the host now**, mounted at `/media/jchowdhary/TVROOT` (plus a 1 MB `UEFI_NTFS` partition; the image overwrites the partition table). Writing it needs `sudo`: the user is not in the `disk` group |
-| Firewall | `allow from 10.0.0.60 to any port 38000 proto tcp` (confirmed by the user). The image's beacon uses this port so no new rule is needed |
-| Firmware archive | `/home/jchowdhary/Downloads/T-NKMAKUC.zip` (1.69 GB) |
+| Shell as `uid 901` | `tools/foreshell.py --tv 10.0.0.60 --callback-port 38000 '<cmd>' <secs>` |
+| Root shell | `nc -lv 38000` on the host, then boot the TV with the stick in. **Port 38000 is shared**: while `nc` holds it, `foreshell.py` cannot |
+| USB stick | Lexar, ~8.0 GB, serial `AAZA479EWIPW7QPS`. **Now carries the trigger image** (§2.7). Never mount it on a PC or Mac afterwards. Rewriting it needs `sudo` |
+| Firewall | `allow from 10.0.0.60 to any port 38000 proto tcp` |
+| Firmware archive | `/home/jchowdhary/Downloads/T-NKMAKUC.zip` (1.69 GB, one encrypted `upgrade.msd`) |
 | Repo | A clone of `github.com/cfloinc/samsung-tv-tizen-root`, whose author's own TV (a **FXZA**) is the "reference unit". `backups/` is gitignored (it holds this TV's DUID and the signing password) |
 | Upstream tooling | `../upstream-tvroot` = `gtalusan/samsung-tv-usb-root` @ `f05e957` (has `build-nikem-usb.py`, the builder stripped from this repo) |
 | Build output | `../build/` (image, logs, the second stage) — outside the git repo |
-
-No root on this TV has ever been obtained by this project. No image was
-`dd`'d. The stick is untouched.
 
 ---
 
 ## 2. What is established
 
-### 2.1 Debloat — does not persist (measured)
+### 2.1 Root — achieved 2026-12-16
 
-The first session's handoff said the TV "is debloated … all from a userland
-boot hook that runs after every power-on without root". Read-only check at
-**uptime 395 s** after a reboot, 2026-12-16:
+The first run of `../build/nikem-usb.img`: the TV connected to the host's
+listener and printed `KERNEL-STAGE-OK`; `id` printed `uid=0(root)
+gid=0(root) context="_"`. Procedure, transcript and what it does not show:
+`ROOT-FXZC.md`.
+
+### 2.2 Debloat — does not persist without root (measured)
+
+Read-only check at uptime 395 s after a reboot, before the run:
 
 ```
 /run/.tvroot-hook, /run/.tvroot-debloat:   No such file or directory
@@ -74,14 +74,12 @@ acr.service active   background-update.service active
 contents-recognition-service.service active   vision-data-recognition-service.service active
 ```
 
-There never was a boot hook on this TV; `/etc/profile.d/bash_prompt_custom.sh`
-is the vendor file and the script directory does not exist. The first
-session's persistence text was carried over from the reference unit's
-`DEBLOAT-STATE.md` ("uptime=0.74 s uid=0 ctx=_"). What survives a reboot is
-the installed apps. `background-update.service` is active: an OTA could change
+The first session's "debloat … persists without root" was carried over from
+the reference unit's `DEBLOAT-STATE.md`. What survives a reboot is the
+installed apps. `background-update.service` is active: an OTA could change
 the kernel and void the work in this repo.
 
-### 2.2 TEE decryption — proven and reusable
+### 2.3 TEE decryption — proven and reusable
 
 * `tools/tee-client/` (C#, **must target `netcoreapp3.0`**; the TV has no
   .NET 8 and an 8.0 build exits silently) decrypts firmware sections through
@@ -90,29 +88,23 @@ the kernel and void the work in this repo.
 * Output must go under `/opt/usr/home/owner/share/tmp/sdk_tools/profctl/`
   or `sdb pull` refuses it.
 
-### 2.3 Kernel and module recovered
+### 2.4 Kernel and modules recovered
 
 ```
 backups/artifacts/uImage-2743.bin   7,041,280 B  sha256 72b2673e1e7b…6453
 backups/artifacts/exfat_core.ko        65,198 B  sha256 9905f0dd05de…3d48
-backups/artifacts/exfat_fs.ko          29,566 B  sha256 ecba9abb4124…cff42   (pulled 2026-12-16)
+backups/artifacts/exfat_fs.ko          29,566 B  sha256 ecba9abb4124…cff42
 backups/artifacts/toc.bin               3,984 B
 ```
 
-`exfat_fs.ko`'s source on the TV is `/lib/modules/4.1.10/kernel/exfat_fs.ko`.
+The image's banner has the same builder host, compiler and build stamp as
+the `/proc/version` the first session recorded from the TV.
 
-The image's banner has the same builder host, compiler and build stamp as the
-`/proc/version` the first session recorded from the TV (`#1 SMP PREEMPT Thu
-Jul 2 08:49:56 UTC 2026`), so it is the running kernel's build.
+### 2.5 The write-up's address table is correct as written
 
-`exfat_fs.ko` (sha256 `ecba9abb…cff42`, 29 KB class) is **not** in
-`backups/`; it is readable on the TV at `/lib/modules/4.1.10/kernel/exfat_fs.ko`.
-
-### 2.4 The write-up's address table is correct as written
-
-`selfcheck.py` asserts every entry of `USB-EXPLOIT.md` §4 on raw bytes at the
-address as written, and four independent facts fix the address mapping
-(header, pointer test, signatures, the kernel's export table). Summary:
+`selfcheck.py` asserts every entry of `USB-EXPLOIT.md` §4 on raw bytes at
+the address as written, and four independent facts fix the address mapping
+(header, pointer test, signatures, the kernel's export table):
 
 | Symbol | VA |
 |---|---|
@@ -125,26 +117,20 @@ address as written, and four independent facts fix the address mapping
 | cave (3240 zero bytes; code resumes at `0xc0009000`) | `0xc0008358..0xc0009000` |
 | `DEST` / `SAVE_IP` / `FAKE_SP` | `0xc00083d8` / `0xc0008d00` / `0xc0008e00` |
 
-Upstream's `nikem` profile (`upstream-tvroot/tools/build_cave_blob.py`) and
-`build_kernel_stage.py` use these same addresses.
-
 **Do not use the first session's figures** (`0xc010f464`, `0xc020b160`,
 `0xc0008398`, …). They are the bytes 0x40 on from the real ones.
 
-### 2.5 The primitive and the frame, from the module bytes
+### 2.6 The primitive and the frame, from the module bytes
 
 `num_ext = 67` makes the driver write 66 elements of 30 bytes over
-`ffsReadDir`'s `uni_name` (`fp - 560`), each element into its own slot. A NUL
-unit is stored and ends its element; a full element gets a NUL at the slot end.
-Saved `r4` is at `uniname + 520` … saved `pc` at `+556`. On the path the
-trigger takes, `ip = r7 + 0x310` is a live pointer into the overflow, which is
-the base the `ldm ip` gadget reads its frame from. `exfat_iterate` (in
-`exfat_fs.ko`) passes `de = sp + 40`, which puts `ip` at `uniname + 1420`
-exactly. Detail, the success-path gate, the clobbers to design around, and
-how far the overflow reaches relative to the end of the kernel stack:
+`ffsReadDir`'s `uni_name` (`fp - 560`). Saved `r4` is at `uniname + 520` …
+saved `pc` at `+556`. On the path the trigger takes, `ip = r7 + 0x310` is a
+live pointer into the overflow; `exfat_iterate` (in `exfat_fs.ko`) passes
+`de = sp + 40`, which puts `ip` at `uniname + 1420` exactly. The success-path
+gate, the clobbers, and how far the overflow reaches:
 `lab-exfat/ADDRESSES-FXZC.md` §3–§4.
 
-### 2.6 The image
+### 2.7 The image
 
 ```
 ../build/nikem-usb.img   79,691,776 B (76 MiB)
@@ -159,29 +145,18 @@ python3 build-nikem-usb.py --profile nikem --beacon 10.0.0.72:38000 \
 ```
 
 * `nikem`, not `nikem-uep`: no UEP patch, nothing that outlives the boot.
-* p1 (8 MiB exFAT, LBA 2048): the trigger, `num_ext` frozen at 67. Deterministic:
-  two builds give a byte-identical p1 (`b6b4c6be…`).
+* p1 (8 MiB exFAT, LBA 2048): the trigger, `num_ext` frozen at 67.
+  Deterministic: two builds give a byte-identical p1.
 * p2 (64 MiB, FAT32 although the builder's comments say FAT16): one file,
   `../build/p2/stage1.sh`, which only writes `/opt/usr/share/tvroot/proof.txt`.
-* Kernel stage 388 bytes, cave blob 540 bytes (the write-up's was 544; the
-  difference is the beacon host string's length). The frame's `r4 = 0x21c`.
-* Beacon: the stage first opens a root shell to `10.0.0.72:38000` and prints
-  `KERNEL-STAGE-OK`.
+* Kernel stage 388 bytes, cave blob 540 bytes. The beacon opens a root shell
+  to `10.0.0.72:38000` and prints `KERNEL-STAGE-OK`.
 
-**The builder's own "simloop verification" step verifies nothing.** It passes
-the whole disk image to the simulator, which then reads the MBR and prints
-`root chain [0, 0, …]`, `num_ext=0`. The builder still exits 0. Run the
-simulator on the extracted partition.
-
-Verified two independent ways on the built file:
-
-1. `lab-exfat/verify_trigger.py` — own parser and own replay of the driver
-   loop: 72/72. Every saved register equals the value `USB-EXPLOIT.md` §5.1
-   recorded; every frame address equals the kernel's bytes; the cave copy is
-   replayed into the kernel's own cave and each frame read back from where the
-   chain will read it; the stage's literal pool equals the export table.
-2. Upstream's `simloop.py` on the extracted p1 — **identical** to the output
-   the write-up recorded for the image that ran on the reference TV.
+**The builder's own "simloop verification" step verifies nothing** (it passes
+the whole disk image to the simulator, which reads the MBR). The image was
+verified with `lab-exfat/verify_trigger.py` (72/72) and with upstream's
+simulator on the extracted partition, identical to the output the write-up
+recorded.
 
 ---
 
@@ -191,13 +166,13 @@ Verified two independent ways on the built file:
 |---|---|
 | "The §4 table is uniformly offset by +0x40" (an "erratum") | **Wrong.** The table is right. The file was read at `VA - 0xc0008000` with no header adjustment |
 | Cave `0xc0008398..0xc0009040` | Wrong; 0x40 high. A copy placed by it overruns live code by 64 bytes |
-| "The `ldm ip` gadget does not exist"; gadget, `ip`, `DEST`, `FAKE_SP`, chain all "VOID" | **Wrong.** The gadget is at `0xc05455bc` and decodes to exactly the wanted instruction. It sits in a data table, which does not matter |
-| "Kernel root … believed not reachable on this firmware with the tooling that exists" | Unfounded. Nothing was tried on hardware |
+| "The `ldm ip` gadget does not exist"; gadget, `ip`, `DEST`, `FAKE_SP`, chain all "VOID" | **Wrong.** The gadget is at `0xc05455bc`, decodes to the wanted instruction, and has now carried a root shell on this TV |
+| "Kernel root … believed not reachable on this firmware with the tooling that exists" | Wrong. Reached with the write-up's own chain |
 | "31,228 LDM-from-`ip` encodings … nearly all ordinary epilogues" | They are `ldm sp`. `ldm ip`: 45 |
 | "Every `bl` is `0xebfffffe`"; "No symbol source exists" | 95,645 real `bl`s; the export table is in the image (8,842 records) |
 | Destination "in `count_dos_name_entries`" | It is `ffsReadDir`'s `uni_name` |
-| Debloat persists "without root" | Measured: nothing persists (§2.1) |
-| Defects in upstream's `nikem` profile / `build_cave_blob.py` ("truncates r4/sp/pc at a zero halfword") | Not so. The one NUL unit is `copy_len`'s high half, deliberate and documented in the builder; `sp` and `pc` have none |
+| Debloat persists "without root" | Measured: nothing persists (§2.2) |
+| Defects in upstream's `nikem` profile / `build_cave_blob.py` ("truncates r4/sp/pc at a zero halfword") | Not so. The one NUL unit is `copy_len`'s high half, deliberate and documented in the builder |
 
 Why the first session's checks passed: "a frame prologue within 0x2000 bytes
 before" is true almost anywhere after any function, so it cannot detect a
@@ -214,110 +189,92 @@ pass on the wrong bytes.
 
 ## 4. The chain, end to end
 
-As `USB-EXPLOIT.md` §4.2 documents it. Status column: what has been checked,
-on what.
-
 | Step | Status |
 |---|---|
-| Overflow; `ffsReadDir` returns with attacker `r4`–`sl`, `fp`, `sp`, `pc` | Frame and slot offsets verified from `exfat_core.ko`; replayed on the built image |
-| Success-path gate (name length and hash recomputed by the driver must match the stream entry) | Verified from the module: first 255 units, `calc_checksum_2byte`; the image passes (`ADDRESSES-FXZC.md` §4) |
-| `pc = 0xc05455bc`: `ldm ip,{…}`, `ip = uniname+1420` | Gadget verified. `ip = uniname+1420` derived from this TV's `exfat_core.ko` and `exfat_fs.ko` |
-| Room on the stack for a 1980-byte overflow | **Negative by 272 bytes on the `getdents` path** (`stack_margin.py`) |
-| `r3 = memcpy`, `r4 = 0x21c`, `r6 = 0xc00083d8`, `fp = 0xc0008428` | Replayed from the image |
-| Copy window, saver, flush wrapper, stage-0: every frame read back from the cave after a replayed `memcpy` | Verified (`verify_trigger.py`) |
-| Stage: `call_usermodehelper("/bin/bash", {"bash","-c",cmd,NULL}, NULL, 0)`, then park | Disassembled; literals equal the export table. NULL `envp` is fine on this kernel: its `count()` returns 0 for NULL (`0xc0103b64`) |
-| Ran on the reference FXZA "on the first attempt" | The write-up's claim. Same kernel and `exfat_core.ko`; `exfat_fs.ko` same hash per the first session's identity gate |
-| Ran on **this** TV | **Never** |
+| Overflow; `ffsReadDir` returns with attacker `r4`–`sl`, `fp`, `sp`, `pc` | Verified from `exfat_core.ko`; replayed on the image; **ran** |
+| Success-path gate (driver recomputes name length and hash) | Verified from the module; the image passes; **ran** |
+| `pc = 0xc05455bc`: `ldm ip,{…}` with `ip = uniname+1420` | Verified from both modules; **ran** |
+| Copy window, saver, flush wrapper, stage-0, every frame | Verified; **ran** |
+| Stage: `call_usermodehelper("/bin/bash", {"bash","-c",cmd,NULL}, NULL, 0)`, then park | Disassembled; NULL `envp` is fine on this kernel; **ran** |
+| Ran on the reference FXZA | The write-up's account, one run |
+| Ran on **this** TV | **Yes — 2026-12-16, root** (`ROOT-FXZC.md`) |
 
 ---
 
 ## 5. What is not verified — the risks
 
-1. **The documented chain overruns the kernel stack by 272 bytes.** With
-   `num_ext = 67` the overflow ends at `uniname + 1980`. From the frames in
-   `exfat_fs.ko` and the kernel image, the top of the scanning thread's 8 KB
-   kernel stack is at `uniname + 1708` on the `getdents` path. The last 272
-   bytes (the tail of the stage and 20 bytes of name pattern) land in
-   whatever memory follows that stack, which is not the thread's own and
-   can differ per boot. The stage's `argv` array sits beyond the top too.
-   `panic_on_oops` is 0 on this TV (live value), so a crash in a thread
-   kills the thread rather than rebooting; corruption of *another* task's
-   data is what it does not protect against. The write-up's one run on an
-   identical TV survived this. The documented boot loop (`num_ext = 70`)
-   overran by 362. `lab-exfat/stack_margin.py`, `ADDRESSES-FXZC.md` §3.
-2. **Nothing has run on this TV.** The overflow writes 1980 bytes on and
-   past a kernel stack; the name conversion writes up to 765 more after the
-   `dir_entry_t`, ending 19 bytes short of the frame.
-3. **`num_ext = 70` boot-looped the reference TV.** The builder freezes 67.
-   Recovery from a hang: remove the stick, power-cycle.
-4. The beacon must be listening before the TV enumerates the stick, or the
+These hold for **every** run, including the one that succeeded.
+
+1. **The chain overruns the kernel stack by 272 bytes.** With `num_ext = 67`
+   the overflow ends at `uniname + 1980`; the top of the scanning thread's
+   8 KB kernel stack is at `uniname + 1708` on the `getdents` path. The last
+   272 bytes land in whatever memory follows that stack, which is not the
+   thread's own and can differ per boot. The stage's `argv` array sits beyond
+   the top too. `panic_on_oops` is 0 on this TV (live value), so a crash in a
+   thread kills the thread rather than rebooting; corruption of *another*
+   task's data is what that does not protect against. **First run: no
+   `Oops`/`BUG:`/paging/call-trace line in `dmesg`** (the lines the user's
+   grep showed were `alsa_debug:` false positives) — one data point.
+   `lab-exfat/stack_margin.py`; `ADDRESSES-FXZC.md` §3.
+2. **A parked thread holds the trigger volume's locks.** By upstream's design
+   (a clean-return stage boot-looped a Q85R). Anything that later touches p1
+   may hang in uninterruptible sleep. Reboot without the stick for a clean
+   state.
+3. **`num_ext = 70` boot-looped the reference TV** (362 bytes past the top).
+   The builder freezes 67. Recovery from a hang: remove the stick, power-cycle.
+4. The listener must be up before the TV enumerates the stick, or the
    stage's `exec 9<>/dev/tcp/…` fails and nothing happens. Reboot with the
    stick still in to retry.
-5. `ldm sp, {…, sp, pc}` (the "sp" field) is UNPREDICTABLE per the ARM ARM.
-   It worked on the reference set.
-6. The gadget sits in a data table; that is executable on the reference set's
-   identical image, so on this one.
-7. The success-path hash needs a charset that round-trips the name units
-   (UTF-8 does). Same firmware as the reference set.
+5. The second stage did not (yet) produce its proof file in the first run
+   (`ROOT-FXZC.md`). Whether p2 mounts is unknown; root does not depend on it.
+6. `background-update.service` is active: an OTA could change the kernel.
 
 ---
 
-## 6. Next steps, in order
+## 6. From here
 
-### 6.1 Before the run: the user's decision on the overrun
+### 6.1 Getting root again
 
-Two ways to go, both ending in the same first boot with the stick in:
+Listener up (`nc -lv 38000`), TV off (unplug 30 s), stick in, TV on. The
+shell is a raw TCP connection with no terminal on the TV's side: **type one
+command per line**; pasted multi-line text arrives joined. Closing `nc` ends
+the shell.
 
-**(a) The image as built.** The documented, once-validated chain, with the
-272-byte overrun in §5.1.
+### 6.2 The user's decisions, in the root shell
 
-**(b) A variant that stays inside the stack.** Feasible, not built. The
-payload may be at most 108 bytes (`num_ext = 57`, 1680 bytes written, ending
-28 bytes below the stack top), so the stage's command shrinks to about 26
-characters and only has to evaluate a script staged beforehand:
-`eval "$(cat /opt/media/x)"`. `/opt/media` and `/var/tmp` are writable by the
-foothold and on persistent storage (`/tmp` is tmpfs, wiped at boot);
-`/bin/sh` is bash and the kernel image holds the string `"/bin/sh"` at
-`0xc058c094`. What `x` then does has no length limit. Costs: a new stage
-(nobody's has ever run), `num_ext` 57 instead of the field-validated 67, one
-file left on `/opt`. Gains: no write into memory that is not the thread's
-own, so the worst case is an oops that kills the scanning thread.
+Nothing below has been done.
 
-### 6.2 The run (the user's go, and their hands)
+* **Persistence.** `persistent-hook/apply-persistent-hook.sh` patches
+  `/etc/profile.d/bash_prompt_custom.sh` in place on the raw rootfs device
+  (`/dev/mmcblk0p19`), which makes the boot hook real without the stick. It
+  is the upstream author's procedure for his set; on this TV the vendor file's
+  hash matches what the script requires (`effe97f8…`). It writes to a
+  partition raw: read it, and its rollback, before running it.
+* **Unsigned binaries** (dropbear, modules): needs the UEP gate patched, i.e.
+  the `nikem-uep` image or an in-memory patch from the root shell.
+* **The debloat for real**: `persistent-hook/debloat.sh`, once the hook exists.
+* **Cleanup**: `/opt/share/.tvw` and `/opt/usr/share/.tvw` (§10).
+* **A variant that stays inside the stack** (optional hardening of §5.1).
+  Feasible, not built: `num_ext = 57`, a stage of at most 108 bytes whose
+  command is about 26 characters, `eval "$(cat /opt/media/x)"`, with `x`
+  staged beforehand through the foothold (`/opt/media` and `/var/tmp` are
+  writable by it and persistent; `/tmp` is tmpfs). The kernel image holds
+  `"/bin/sh"` at `0xc058c094`. Costs: a stage nobody has run, `num_ext` 57
+  instead of the now field-proven 67, one file on `/opt`. Gains: no write
+  into memory that is not the thread's own.
 
-```
-IMG=/home/jchowdhary/.deepai-code/scratch/2026-12-15-target-samsung-qn65q70tafxzc-10-0-5d92738d/build/nikem-usb.img
-udisksctl unmount -b /dev/sda1; udisksctl unmount -b /dev/sda2     # the stick, on the PC
-sudo dd if=$IMG of=/dev/sda bs=4M conv=fsync status=progress        # destroys the stick's contents
-sudo head -c 79691776 /dev/sda | sha256sum                          # must print 03a937f4…
-sync; unplug the stick from the PC  # and never mount it on a PC or Mac afterwards
-```
+### 6.3 When done with a session
 
-1. On the PC: `nc -lv 38000` and leave it running (nothing else on that port).
-2. TV off (unplug 30 s is the reliable way). Insert the stick in the TV.
-3. Power the TV on with the remote.
-4. Within about a minute the listener should print `KERNEL-STAGE-OK` and a
-   `bash-4.x#` prompt. `id` must say `uid=0(root)`.
-5. Once p2 mounts, `stage1.sh` writes `/opt/usr/share/tvroot/proof.txt`.
-6. Nothing arrives, or the TV misbehaves: unplug the TV, **remove the stick**,
-   power on. Nothing persistent has been changed by the trigger.
-
-With the stick in, the trigger fires at every boot. Remove it when done.
-
-### 6.3 After root is confirmed
-
-Decisions for the user, in the root shell: persistence
-(`persistent-hook/apply-persistent-hook.sh` makes the boot hook real), the
-UEP variant for unsigned binaries (`nikem-uep`), the debloat for real.
+Reboot the TV **without the stick** (clears the parked thread and the
+volume's locks). Take the stick out if root-at-boot is not wanted.
 
 ---
 
-## 7. Fallback pivot (if the `ldm ip` hop fails on hardware for a reason not in §5)
+## 7. Fallback pivot
 
-`lab-exfat/pivot_scan.py`: boot-only code at `0xc00096c8`
-(`mov sp, ip ; ldr ip,[sl,#0x10] ; add ip,ip,sl ; mov pc, ip`) moves `sp`
-into the payload; twelve landings on a real `ldm sp, {..pc}` exist
-(`ADDRESSES-FXZC.md` §6). Scanned, not built.
+Not needed: the `ldm ip` hop worked. `lab-exfat/pivot_scan.py` still lists a
+route through boot-only code at `0xc00096c8` (`ADDRESSES-FXZC.md` §6) should
+the chain ever fail on a future firmware.
 
 ---
 
@@ -325,23 +282,24 @@ into the payload; twelve landings on a real `ldm sp, {..pc}` exist
 
 ```
 HANDOFF.md                          this file
-lab-exfat/ADDRESSES-FXZC.md         the evidence: mapping, table, cave, frame, gate, withdrawals
+ROOT-FXZC.md                        the run record: what was run, seen, and not shown
+lab-exfat/ADDRESSES-FXZC.md         the evidence: mapping, table, cave, frame, gate, stack extent
 lab-exfat/selfcheck.py              asserts it all on raw bytes; stdlib; exits 0
 lab-exfat/verify_trigger.py         verifies a built image: 72 checks; independent of the builder
 lab-exfat/stack_margin.py           how far a 1980-byte overflow reaches past the kernel stack
 lab-exfat/kernelimage.py            the ONLY way to touch the kernel image (mapping, encoders)
 lab-exfat/mapping_test.py           mapping + §4 table; --symbol <name> looks up exports
-lab-exfat/komodule.py               exfat_core.ko by symbol, relocations resolved
+lab-exfat/komodule.py               exfat_core.ko / exfat_fs.ko by symbol, relocations resolved
 lab-exfat/kdis.py                   disassemble a VA range (capstone)
 lab-exfat/pivot_scan.py             fallback pivot candidates (informational)
 lab-exfat/simloop.py, exfatgen.py   driver-loop model, exFAT image builder
-FINDINGS-FXZC.md                    live-session notes; §5.3, 5.5–5.10 corrected/added
+FINDINGS-FXZC.md                    live-session notes; §5.3, 5.5–5.13 corrected/added
 USB-EXPLOIT.md                      the write-up. §4 is correct
 DEBLOAT-STATE.md, FINDINGS.md, WRITEUP.md   the upstream author's FXZA. Not this TV
 persistent-hook/                    boot hook + installer (needs a root shell)
 tools/tee-client/                   TEE decrypt client (netcoreapp3.0)
 tools/foreshell.py                  sdb → callback shell as uid 901
-backups/artifacts/                  uImage-2743.bin, exfat_core.ko, toc.bin
+backups/artifacts/                  uImage-2743.bin, exfat_core.ko, exfat_fs.ko, toc.bin
 ../upstream-tvroot/                 builder and simulators (gtalusan @ f05e957)
 ../build/                           nikem-usb.img, build logs, p2/stage1.sh
 ```
@@ -356,32 +314,31 @@ backups/artifacts/                  uImage-2743.bin, exfat_core.ko, toc.bin
 * `python3 lab-exfat/selfcheck.py` must print ALL CHECKS PASS (0.3 s).
 * **Quote the payload in single quotes** on the host.
 * No `timeout` binary on the TV.
+* **Port 38000 is the only inbound port the firewall passes.** `nc -lv 38000`
+  and `foreshell.py` cannot both use it.
 * **Foothold:** `sdb` stays connected and `sdb shell "0 applist"` keeps
   answering while injections are refused with `SDB injection exited 1:
-  closed`. What was observed 2026-12-16: after a TV boot the first two
-  injections worked and the third was refused; daemon restarts with a short
-  or 45 s settle did not recover it; **after 35 minutes without any attempt
-  it worked again** (three more operations over the next ~15 minutes, then
-  fine again on later tries). So: it is not strictly per boot, it is a
-  budget that refills with time. From the host a refusal is
-  indistinguishable from a blocked callback. Space TV operations out, most
-  important first.
+  closed`. Observed 2026-12-16: the first two injections after a boot
+  worked, the third was refused, daemon restarts did not recover it, and
+  after 35 minutes without an attempt it worked again. It is a budget that
+  refills with time. Space TV operations out, most important first.
 * `foreshell.py --recover` re-injects after "closed" on the assumption that a
   closed session proves the command never ran. That is the first session's
   inference and is **not established**. Only use it with idempotent commands.
+* The foothold user can create files in `/opt/share` and `/opt/usr/share`
+  but cannot remove them.
 
 ---
 
 ## 10. Housekeeping owed
 
-* Remove the UFW rule for port 38000 when done.
+* `/opt/share/.tvw` and `/opt/usr/share/.tvw`: two empty hidden files left on
+  the TV by a write test of the second session. Harmless; `rm` them from the
+  root shell.
+* Remove the UFW rule for port 38000 when done with the TV.
 * `sdb kill-server` leaves the TV connection clean.
 * The user must add Twizen inside TizenBrew (`@jjg0/twizen`) — manual step.
 * Nothing has been committed to the remote. The FXZC notes name this TV's
   DUID; scrub before any push to the upstream author's repository.
 * The first session's `p2` payload (dropbear, keys) is not in the repo; if
   dropbear is wanted, it has to be rebuilt.
-* **Two stray files on the TV**, left 2026-12-16 by a write test of this
-  session: `/opt/share/.tvw` and `/opt/usr/share/.tvw` (empty, hidden). The
-  foothold user can create files there but cannot unlink them. Harmless;
-  `rm` them from the root shell.

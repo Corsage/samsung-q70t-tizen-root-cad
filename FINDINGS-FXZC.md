@@ -413,3 +413,35 @@ Writable by the foothold and persistent: `/opt/media`, `/var/tmp`,
 `/home/owner/share/tmp/sdk_tools`. `/tmp` is tmpfs. `/bin/sh` is bash.
 A write test left `/opt/share/.tvw` and `/opt/usr/share/.tvw` behind (empty;
 the foothold cannot unlink there).
+
+## 5.13 Root on this TV: the first run (2026-12-16)
+
+The user wrote `../build/nikem-usb.img` to the stick (`dd`, then `cmp`
+against the image: `VERIFIED`; neither partition mounted on the PC), ran
+`nc -lv 38000`, unplugged the TV for 30 s, inserted the stick, powered on.
+
+```
+Listening on 0.0.0.0 38000
+Connection received on 10.0.0.60 45772
+KERNEL-STAGE-OK
+bash-3.2# id
+uid=0(root) gid=0(root) context="_"
+```
+
+* The connection from the TV is made by the kernel stage's first statement,
+  so the whole documented chain ran on this TV. `KERNEL-STAGE-OK` is its
+  next statement. `uid=0`, SMACK `_`: root.
+* `/bin/bash` here is 3.2 (`bash-3.2#`), not the 4.x the write-up describes.
+* Not shown: `cat /proc/uptime` never ran (pasted lines arrived joined:
+  `cat /proc/uptimeid`), so the uptime at the trigger is unknown.
+* Not shown: `/opt/usr/share/tvroot/proof.txt` did not exist when checked.
+  The stage gives p2 up to 60 s; whether it mounted later is unknown.
+* The user's `dmesg | grep -iE "oops|bug:|…"` printed twenty `sdp_alsa_debug:`
+  lines: `debug:` contains `bug:`. Their value is the newest timestamp,
+  41 s after boot: no `Oops` / `BUG:` / paging-request / call-trace line
+  between then and the command. One run without a visible fault does not
+  make the 272-byte stack overrun (§5.12) safe.
+* The foothold could not be used to follow up: `nc` holds port 38000, the
+  only inbound port the firewall passes.
+
+Record and session notes: `ROOT-FXZC.md`.

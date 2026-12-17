@@ -10,9 +10,11 @@ original is in git (`07a6245`).
 |---|---|
 | `uImage` (decrypted kernel), 7,041,280 B | `72b2673e1e7b200cd3640a929e52609548e6e2e36e6d09923589d9cc6cf56453` |
 | `exfat_core.ko`, 65,198 B | `9905f0dd05deac7431b4e004288e9960ad6150a1f0959ea0506cc20ccc763d48` |
+| `exfat_fs.ko`, 29,566 B (pulled from the TV 2026-12-16) | `ecba9abb41246e94310c1f4cefb887e54a3c7f554220e747b71715a0fb6cff42` |
 
 Method: TEE decrypt via `tools/tee-client`, then `selfcheck.py`, which asserts
-everything below against raw bytes. **None of it has been exercised on the TV.**
+everything below against raw bytes. The chain itself **ran on this TV on
+2026-12-16 and gave root** (`ROOT-FXZC.md`).
 
 ---
 
