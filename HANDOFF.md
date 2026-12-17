@@ -217,12 +217,13 @@ These hold for **every** run, including the one that succeeded.
    grep showed were `alsa_debug:` false positives) — one data point.
    `lab-exfat/stack_margin.py`; `ADDRESSES-FXZC.md` §3.
 2. **A parked thread holds the trigger volume's locks until reboot.** By
-   upstream's design (a clean-return stage boot-looped a Q85R). Measured on
-   the first run: **anything that reads the trigger volume's root directory
+   upstream's design (a clean-return stage boot-looped a Q85R); the author's
+   `docs/loopback-uep.md` says the same of his TV. Measured on the first
+   run here: **anything that reads the trigger volume's root directory
    blocks in uninterruptible sleep**, including a shell glob under
-   `/opt/media/*/`. `storaged` and `media-server` were stuck that way: no
-   other USB drive will mount, and the TV's "remove USB" action will hang.
-   Reboot without the stick for a clean state.
+   `/opt/media/*/`. `storaged` and `media-server` were stuck that way, so
+   another USB drive and the TV's "remove USB" action are expected to hang
+   too (inferred, not tried). Reboot without the stick for a clean state.
 3. **`num_ext = 70` boot-looped the reference TV** (362 bytes past the top).
    The builder freezes 67. Recovery from a hang: remove the stick, power-cycle.
 4. The listener must be up before the TV enumerates the stick, or the
@@ -233,10 +234,12 @@ These hold for **every** run, including the one that succeeded.
    search is `ls /opt/media/*/stage1.sh`, and bash's expansion of that
    pattern reads the trigger volume's root directory before `ls` starts
    (`ROOT-FXZC.md`). Root does not depend on it. Longer root scripts have to
-   be brought in another way (§6.1). **If the image is ever rebuilt, the
-   stage must name p2's mount point explicitly** (the reference set mounts
-   it at `/opt/media/USBDriveA2`; confirm on this one) instead of globbing
-   under `/opt/media/*/`.
+   be brought in another way (§6.1). The author's later notes mount p2 from
+   the stage itself (`docs/uep-bypass.md`: `mount -t vfat /dev/sda2 /tmp/p2`);
+   the stage in upstream's builder is his earlier one. **If the image is
+   ever rebuilt, do that, or at least name p2's mount point explicitly**
+   (the reference set mounts it at `/opt/media/USBDriveA2`; confirm on this
+   one) instead of globbing under `/opt/media/*/`.
 6. `background-update.service` is active: an OTA could change the kernel.
 
 **First run, kernel log:** no `Oops` / `kernel BUG` / `Unable to handle` /

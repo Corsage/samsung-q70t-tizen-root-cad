@@ -39,7 +39,9 @@ uid=0(root) gid=0(root) context="_"
 2. `KERNEL-STAGE-OK` is the next statement of that command.
 3. `uid=0`, SMACK context `_`: root, unconfined.
 4. The prompt is `bash-3.2`. `/bin/bash` on this set is bash 3.2; the
-   write-up describes a `bash-4.x` prompt. The stage command runs on both.
+   write-up describes a `bash-4.x` prompt, though the author's
+   `docs/loopback-uep.md` shows `bash-3.2#` as well. The stage command runs
+   on both.
 
 The user reported the TV working normally afterwards.
 
@@ -107,6 +109,20 @@ was never recorded): `org.tizen.easysetup-daemon`,
 `com.samsung.tv.dotnet-policy-check`, `/usr/bin/sfpmd`, `/usr/bin/kfactoryd`,
 and several kernel threads.
 
+**The write-up author's own notes say the same, from his TV.**
+`docs/loopback-uep.md`: "The parked thread holds the loop device and the
+exFAT superblock until reboot". `docs/uep-bypass.md`: "storaged serializes
+p1/p2 mounts so the stage self-mounts p2 (`mount -t vfat /dev/sda2
+/tmp/p2`); the ~60 s kernel-stage shell window is the storage timeout
+tearing down the hijacked mount's session." So the stage in upstream's
+builder, which waits on `/opt/media/*/stage1.sh`, is evidently his earlier
+one; his later procedure mounts p2 itself. (Those notes also show a
+`bash-3.2#` prompt.)
+
+Where this TV differs from his notes: the shell was still alive 17 minutes
+in. Here `storaged` is blocked in uninterruptible sleep rather than timing
+out, so nothing tore the session down.
+
 ## Session notes
 
 * The shell is a raw TCP connection; there is no terminal on the TV's side.
@@ -125,10 +141,10 @@ and several kernel threads.
   with a listener up, a root shell arrives at each boot.
 * **Anything that reads the trigger volume's root directory blocks until
   reboot.** That includes a shell glob under `/opt/media/*/`. `storaged` and
-  `media-server` are blocked this way for the rest of the boot: another USB
-  drive will not mount, and the TV's own "remove USB" action will hang.
-  Don't browse the stick on the TV. For a clean state, reboot without the
-  stick.
+  `media-server` are blocked this way for the rest of the boot, so another
+  USB drive and the TV's own "remove USB" action are *expected* to hang too
+  (inferred from `storaged`'s state; neither was tried). Don't browse the
+  stick on the TV. For a clean state, reboot without the stick.
 * The hijacked thread is parked in `schedule_timeout` forever (upstream's
   design; a clean-return stage boot-looped a Q85R).
 
