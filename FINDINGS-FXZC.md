@@ -384,5 +384,32 @@ parser and own replay of the driver loop) and with upstream's `simloop.py`
 on the extracted partition, which reproduces `USB-EXPLOIT.md` §5.1's
 recorded output line for line. A rebuild gives a byte-identical trigger
 partition. The builder's own "simloop verification" step reads the MBR
-instead of the partition and passes vacuously. Not run on the TV. The one
-figure still taken on trust is `ip = uniname + 1420` (`HANDOFF.md` §6.1).
+instead of the partition and passes vacuously. Not run on the TV.
+
+## 5.12 `ip = uniname + 1420` confirmed from this TV; the overflow overruns the stack
+
+`exfat_fs.ko` pulled 2026-12-16: 29,566 B, sha256 `ecba9abb…cff42` (what
+§"Identity gate" recorded). `exfat_iterate` is the only caller of `FsReadDir`:
+`push {r4-r11,fp,ip,lr,pc} ; sub fp, ip, #4 ; sub sp, sp, #0x36c`, and it
+passes `de = fp-0x36c = sp+40`. Through `FsReadDir`'s and `ffsReadDir`'s
+frames that is `ip = de+0x310 = uniname+1420`. Asserted in `selfcheck.py`.
+Upstream's lab figure (`fp+0x35c`, measured on other modules) was not needed.
+
+Continuing the same arithmetic upward: the top of the scanning thread's
+8 KB kernel stack is at `uniname+1708` on the `getdents` path (`iterate_dir`
+56 B, the syscall 64 B, `pt_regs` 72 B; `stack_margin.py`). A 1980-byte
+overflow therefore ends **272 bytes past the top of the stack**, and the
+validated stage's `argv` array is beyond it too. The one documented run on
+an identical TV survived that; the documented boot loop (`num_ext = 70`)
+overran by 362. Not something any static check of the *image* could show.
+
+Live kernel settings read the same day: `kernel.panic_on_oops = 0`,
+`kernel.panic = 0`, no `hung_task_panic` switch.
+
+Foothold: it answered again after 35 minutes without an attempt, so the
+refusal is a budget that refills with time rather than a per-boot limit.
+
+Writable by the foothold and persistent: `/opt/media`, `/var/tmp`,
+`/home/owner/share/tmp/sdk_tools`. `/tmp` is tmpfs. `/bin/sh` is bash.
+A write test left `/opt/share/.tvw` and `/opt/usr/share/.tvw` behind (empty;
+the foothold cannot unlink there).

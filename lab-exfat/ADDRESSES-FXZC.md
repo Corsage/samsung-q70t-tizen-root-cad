@@ -136,17 +136,58 @@ is the write-up's `+520 … +556` table exactly.
 | **`ip`** | **`r7 + 0x310`** (`add ip, r7, #0x310` at `0x2bf8`; no call before the epilogue) |
 | `r4`–`sl`, `fp`, `sp` field, `pc` | attacker, from `uniname+520 … +556` |
 
-`r7` is the `dir_entry_t` that `FsReadDir` passes through from `exfat_readdir`,
-i.e. memory the overflow has covered. With the write-up's layout that makes
-`ip = uniname + 1420`, the first byte of the `ldm` frame, i.e. `de` at
-`uniname + 636`. **The figure 1420 has not been derived from this TV's
-bytes.** Upstream measured `fp+0x35c` under a kernel debugger in its lab,
-which runs a different pair of modules (`exfat_core.ko a96d482e…`,
-`exfat_fs.ko a6a21fc5…`); upstream's lab findings say so themselves. This
-TV's `exfat_core.ko` gives `ip = r7 + 0x310` (above), but where `exfat_readdir`
-puts `de` is in `exfat_fs.ko` (this TV's: `ecba9abb…`), which is not in
-`backups/`. The write-up's hardware run on the reference set is the evidence
-for 1420 here. Pull the module and read it (`HANDOFF.md` §6.1).
+`r7` is the `dir_entry_t` that `FsReadDir` passes through from
+`exfat_iterate`, i.e. memory the overflow has covered. **1420 is derived from
+this TV's own modules** (2026-12-16; `exfat_fs.ko` sha256 `ecba9abb…` is in
+`backups/artifacts/`, and `selfcheck.py` asserts this):
+
+```
+exfat_iterate (exfat_fs.ko 0x2e4):
+  push {r4-r11,fp,ip,lr,pc} ; sub fp, ip, #4 ; sub sp, sp, #0x36c
+  ...
+  sub r1, fp, #0x36c        ; de = fp-0x36c = sp+40 at the call
+  bl FsReadDir
+```
+
+With `S` the stack pointer at that call: `FsReadDir` pushes 8 registers and
+`ffsReadDir` 11 and sets `fp = S-36`, so `uniname = fp-560 = S-596`;
+`de = S+40`; `ip = de+0x310 = S+824 = uniname+1420`.
+
+(Background: upstream measured `fp+0x35c` under a kernel debugger in its lab,
+on a different pair of modules. It did not need to transfer; it happens to.)
+
+### How far the overflow reaches, and where the kernel stack ends
+
+Same arithmetic, continued upward from `S`. `exfat_iterate`'s entry stack
+pointer is `S+920`; above it are `iterate_dir` (56 bytes: 11 registers and
+`sub sp, sp, #0xc`), the `getdents`/`getdents64` syscall (64 bytes: 8
+registers and `sub sp, sp, #0x20`), and the 72-byte `pt_regs`. Kernel stacks
+are 8 KB here (the syscalls mask `sp` with `~0x1fff` to find `thread_info`).
+So the top of the scanning thread's kernel stack is at `S+1112`.
+
+A 1980-byte overflow (`num_ext = 67`) ends at `uniname+1980 = S+1384`:
+**272 bytes past the top of the stack**, in whatever memory the page
+allocator put after it. Along the way it passes through `exfat_iterate`'s
+saved registers, `iterate_dir`'s frame, the syscall's frame and its `pt_regs`
+— all dead, because control never returns past `ffsReadDir`'s epilogue. The
+272 bytes beyond are not the thread's own memory. `stack_margin.py` prints
+this for every caller of `iterate_dir`; the two `getdents` syscalls are the
+ones a user-space directory scan goes through. (Kernel-internal callers have
+deeper frames: +112 and +208 bytes of margin on two of those paths.)
+
+What is written there: the tail of the cave blob from `uniname+1708` on, i.e.
+the end of the stage and 20 bytes of name pattern. What sits after the stack
+is unknown and can differ per boot. The write-up's one run on the reference
+TV survived it; the documented boot loop was at `num_ext = 70`, 362 bytes
+past the top.
+
+The validated stage also puts its `argv` array at `[SAVE_IP]-256+16 =
+uniname+1720 … +1732`, which is beyond the stack top as well.
+
+A stage that fits inside the stack has to end by `uniname+1708`: with the
+builder's 152 bytes of frames ahead of the payload, the payload may be at
+most 136 bytes, and with 30-byte slots `num_ext = 57` (1680 bytes) leaves
+260 for the blob, 108 for the stage. Upstream's stage is 388.
 
 ### The success-path gate (what must be true for `ip` to be the payload)
 
