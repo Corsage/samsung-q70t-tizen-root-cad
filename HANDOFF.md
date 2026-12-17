@@ -225,9 +225,18 @@ These hold for **every** run, including the one that succeeded.
 4. The listener must be up before the TV enumerates the stick, or the
    stage's `exec 9<>/dev/tcp/…` fails and nothing happens. Reboot with the
    stick still in to retry.
-5. The second stage did not (yet) produce its proof file in the first run
-   (`ROOT-FXZC.md`). Whether p2 mounts is unknown; root does not depend on it.
+5. **The second stage does not run on this TV.** Both partitions mount
+   (`/opt/media/USBDriveA1`, `USBDriveA2`), but at uptime 1014 s
+   `/opt/usr/share/tvroot/` did not exist: the stage's
+   `ls /opt/media/*/stage1.sh` never produced a result. The likely cause is
+   that it blocks on the trigger volume's mount point, which the parked
+   thread holds locked; untested (`ROOT-FXZC.md`). Root does not depend on
+   it. Longer root scripts have to be brought in another way (§6.1).
 6. `background-update.service` is active: an OTA could change the kernel.
+
+**First run, kernel log:** no `Oops` / `kernel BUG` / `Unable to handle` /
+`Internal error` / `Call trace` / `corrupt` line at all through 17 minutes
+after boot. One data point for §5.1.
 
 ---
 
@@ -239,6 +248,14 @@ Listener up (`nc -lv 38000`), TV off (unplug 30 s), stick in, TV on. The
 shell is a raw TCP connection with no terminal on the TV's side: **type one
 command per line**; pasted multi-line text arrives joined. Closing `nc` ends
 the shell.
+
+The image's own route for scripts (the second stage on p2) does not work on
+this TV (§5.5). For anything longer than a line: put the script on the TV
+another way, then `bash -c "$(cat FILE)"` in the root shell — the form the
+repo documents as the one Tizen's script check does not refuse. Candidates,
+none tried yet: `sdb push` to `/home/owner/share/tmp/sdk_tools/` (persistent,
+does not use port 38000), or a second `nc` on a port of your choosing with
+`cat > FILE`.
 
 ### 6.2 The user's decisions, in the root shell
 
@@ -253,7 +270,8 @@ Nothing below has been done.
 * **Unsigned binaries** (dropbear, modules): needs the UEP gate patched, i.e.
   the `nikem-uep` image or an in-memory patch from the root shell.
 * **The debloat for real**: `persistent-hook/debloat.sh`, once the hook exists.
-* **Cleanup**: `/opt/share/.tvw` and `/opt/usr/share/.tvw` (§10).
+* **Cleanup**: done — the two stray empty files were removed from the root
+  shell.
 * **A variant that stays inside the stack** (optional hardening of §5.1).
   Feasible, not built: `num_ext = 57`, a stage of at most 108 bytes whose
   command is about 26 characters, `eval "$(cat /opt/media/x)"`, with `x`
@@ -332,9 +350,6 @@ backups/artifacts/                  uImage-2743.bin, exfat_core.ko, exfat_fs.ko,
 
 ## 10. Housekeeping owed
 
-* `/opt/share/.tvw` and `/opt/usr/share/.tvw`: two empty hidden files left on
-  the TV by a write test of the second session. Harmless; `rm` them from the
-  root shell.
 * Remove the UFW rule for port 38000 when done with the TV.
 * `sdb kill-server` leaves the TV connection clean.
 * The user must add Twizen inside TizenBrew (`@jjg0/twizen`) — manual step.

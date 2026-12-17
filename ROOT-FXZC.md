@@ -43,28 +43,60 @@ uid=0(root) gid=0(root) context="_"
 
 The user reported the TV working normally afterwards.
 
-## What it does not establish
+## What was checked afterwards (uptime 1014 s)
 
-* **The uptime at the trigger is unknown.** The `cat /proc/uptime` in the
-  transcript never ran: pasted lines arrived joined (`cat /proc/uptimeid`).
-* **The second stage had not run when checked.**
-  `cat: /opt/usr/share/tvroot/proof.txt: No such file or directory`. The
-  stage gives p2 up to 60 s to appear; whether it mounted later is unknown.
-  Root does not depend on it.
-* **"No kernel fault seen" is weaker than it looks in the transcript.** The
-  twenty `dmesg` lines shown are `sdp_alsa_debug:` lines; they matched the
-  pattern because `debug:` contains `bug:`. What they do show is that the
-  newest matching line is from 41 s after boot, so no `Oops` / `BUG:` /
-  paging-request / call-trace line had been logged between then and the
-  moment of the command. A silent effect of the 272-byte stack overrun
-  (`HANDOFF.md` §5.1) cannot be excluded from this; one run without a
-  visible fault is one data point.
+Run by the user in the root shell, one command per line:
+
+```
+1014.22 3328.13                                   <- /proc/uptime
+ls: cannot access /opt/usr/share/tvroot/: No such file or directory
+/opt/media/:
+USBDriveA1
+USBDriveA2
+head: cannot open `/opt/usr/share/tvroot/proof.txt' for reading: No such file or directory
+
+dmesg | grep -E "Oops|kernel BUG|Unable to handle|Internal error|Call trace|corrupt" | grep -v _debug: | tail -15
+                                                   <- no output
+
+rm -f /opt/share/.tvw /opt/usr/share/.tvw; echo cleaned
+cleaned
+```
+
+* **No kernel fault line in the whole log.** With a pattern that cannot
+  match `debug:`, there is no `Oops`, `kernel BUG`, `Unable to handle`,
+  `Internal error`, `Call trace` or `corrupt` line at all, 17 minutes after
+  boot. The strongest evidence so far that this run's 272-byte stack overrun
+  hit nothing that mattered. It is still one boot.
+* **Both partitions are mounted**: `USBDriveA1` and `USBDriveA2` (which is
+  which was not determined).
+* **The second stage did not run.** `/opt/usr/share/tvroot/` does not exist,
+  although its script only had to be found on p2 within 60 s and p2 is
+  mounted. Cause not determined. The stage's search is
+  `ls /opt/media/*/stage1.sh`, and the glob includes the trigger volume's
+  mount point, whose root directory the parked thread holds locked
+  (`iterate_dir`'s `i_mutex`, and whatever `exfat_iterate` took). The
+  hypothesis is that this `ls` blocked on `USBDriveA1` and the command
+  substitution never returned. It fits the facts; it was not tested. To
+  test it, find the helper's `bash -c` process and look at its child:
+  a `ls` in uninterruptible sleep confirms it; no such process means the
+  60 s window simply expired before p2 was mounted.
+  Either way, **on this TV the upstream way of running a p2 script does not
+  work as built**; scripts have to be brought in another way.
+* The two stray files are removed.
 
 ## Session notes
 
 * The shell is a raw TCP connection; there is no terminal on the TV's side.
   A command typed on its own line works. Pasting several lines delivered
-  them joined onto one line. Send one command per line, or join with `;`.
+  them joined onto one line. The evidence fits "a carriage return ends a
+  line, a line feed does not", but that is an inference from one paste, not
+  something tested. Send one command per line, or join with `;`.
+* The second stage's route for scripts (`ls /opt/media/*/stage1.sh`) does
+  not work on this TV (above). To run a longer script as root, put it on the
+  TV another way and evaluate its text: `bash -c "$(cat FILE)"`. The
+  foothold's `sdb push` to `/home/owner/share/tmp/sdk_tools/` writes to
+  persistent storage and does not use the callback port, so it *should* work
+  while `nc` holds 38000. Not yet tried.
 * The shell is a background `bash -i` holding the socket. Closing `nc`
   ends it. The trigger fires on **every** boot while the stick is in, so
   with a listener up, a root shell arrives at each boot.
@@ -75,9 +107,8 @@ The user reported the TV working normally afterwards.
 
 ## Not done in this run
 
-Persistence, the UEP patch, dropbear, the debloat, and removal of two stray
-empty files (`/opt/share/.tvw`, `/opt/usr/share/.tvw`). These are the user's
-decisions, from the root shell.
+Persistence, the UEP patch, dropbear, the debloat. These are the user's
+decisions, from the root shell. (The two stray empty files were removed.)
 
 ## To get the shell again
 

@@ -445,3 +445,27 @@ uid=0(root) gid=0(root) context="_"
   only inbound port the firewall passes.
 
 Record and session notes: `ROOT-FXZC.md`.
+
+### 5.13.1 Follow-up in the root shell, uptime 1014 s
+
+```
+1014.22 3328.13
+ls: cannot access /opt/usr/share/tvroot/: No such file or directory
+/opt/media/: USBDriveA1 USBDriveA2
+head: cannot open `/opt/usr/share/tvroot/proof.txt' for reading: No such file or directory
+dmesg | grep -E "Oops|kernel BUG|Unable to handle|Internal error|Call trace|corrupt" | grep -v _debug: | tail -15
+(no output)
+rm -f /opt/share/.tvw /opt/usr/share/.tvw; echo cleaned -> cleaned
+```
+
+* No kernel fault line of any kind through 17 minutes after boot, with a
+  pattern that cannot match `debug:`. One data point on the stack overrun.
+* Both partitions mounted (`USBDriveA1`, `USBDriveA2`); which is which was
+  not determined.
+* The second stage did not run: `/opt/usr/share/tvroot/` absent. The stage's
+  `ls /opt/media/*/stage1.sh` includes the trigger volume's mount point in
+  its glob, and the parked thread holds that directory's `i_mutex` (and
+  whatever `exfat_iterate` took). Hypothesis, untested: the `ls` blocked
+  there and the command substitution never returned. The alternative is that
+  the 60 s window closed before p2 mounted.
+* The two stray files from the write test are removed.
