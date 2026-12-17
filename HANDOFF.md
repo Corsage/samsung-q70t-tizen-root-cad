@@ -216,22 +216,27 @@ These hold for **every** run, including the one that succeeded.
    `Oops`/`BUG:`/paging/call-trace line in `dmesg`** (the lines the user's
    grep showed were `alsa_debug:` false positives) — one data point.
    `lab-exfat/stack_margin.py`; `ADDRESSES-FXZC.md` §3.
-2. **A parked thread holds the trigger volume's locks.** By upstream's design
-   (a clean-return stage boot-looped a Q85R). Anything that later touches p1
-   may hang in uninterruptible sleep. Reboot without the stick for a clean
-   state.
+2. **A parked thread holds the trigger volume's locks until reboot.** By
+   upstream's design (a clean-return stage boot-looped a Q85R). Measured on
+   the first run: **anything that reads the trigger volume's root directory
+   blocks in uninterruptible sleep**, including a shell glob under
+   `/opt/media/*/`. `storaged` and `media-server` were stuck that way: no
+   other USB drive will mount, and the TV's "remove USB" action will hang.
+   Reboot without the stick for a clean state.
 3. **`num_ext = 70` boot-looped the reference TV** (362 bytes past the top).
    The builder freezes 67. Recovery from a hang: remove the stick, power-cycle.
 4. The listener must be up before the TV enumerates the stick, or the
    stage's `exec 9<>/dev/tcp/…` fails and nothing happens. Reboot with the
    stick still in to retry.
-5. **The second stage does not run on this TV.** Both partitions mount
-   (`/opt/media/USBDriveA1`, `USBDriveA2`), but at uptime 1014 s
-   `/opt/usr/share/tvroot/` did not exist: the stage's
-   `ls /opt/media/*/stage1.sh` never produced a result. The likely cause is
-   that it blocks on the trigger volume's mount point, which the parked
-   thread holds locked; untested (`ROOT-FXZC.md`). Root does not depend on
-   it. Longer root scripts have to be brought in another way (§6.1).
+5. **The second stage does not run on this TV; cause established.** Both
+   partitions mount (`/opt/media/USBDriveA1`, `USBDriveA2`), but the stage's
+   search is `ls /opt/media/*/stage1.sh`, and bash's expansion of that
+   pattern reads the trigger volume's root directory before `ls` starts
+   (`ROOT-FXZC.md`). Root does not depend on it. Longer root scripts have to
+   be brought in another way (§6.1). **If the image is ever rebuilt, the
+   stage must name p2's mount point explicitly** (the reference set mounts
+   it at `/opt/media/USBDriveA2`; confirm on this one) instead of globbing
+   under `/opt/media/*/`.
 6. `background-update.service` is active: an OTA could change the kernel.
 
 **First run, kernel log:** no `Oops` / `kernel BUG` / `Unable to handle` /
@@ -250,9 +255,11 @@ command per line**; pasted multi-line text arrives joined. Closing `nc` ends
 the shell.
 
 The image's own route for scripts (the second stage on p2) does not work on
-this TV (§5.5). For anything longer than a line: put the script on the TV
-another way, then `bash -c "$(cat FILE)"` in the root shell — the form the
-repo documents as the one Tizen's script check does not refuse. Candidates,
+this TV (§5.5), and nothing in a root command may touch
+`/opt/media/USBDriveA1` or `USBDriveA2`, or glob under `/opt/media/*/`: it
+blocks. For anything longer than a line: put the script on the TV another
+way, then `bash -c "$(cat FILE)"` in the root shell — the form the repo
+documents as the one Tizen's script check does not refuse. Candidates,
 none tried yet: `sdb push` to `/home/owner/share/tmp/sdk_tools/` (persistent,
 does not use port 38000), or a second `nc` on a port of your choosing with
 `cat > FILE`.

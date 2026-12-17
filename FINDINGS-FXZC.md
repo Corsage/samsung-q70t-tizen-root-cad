@@ -469,3 +469,27 @@ rm -f /opt/share/.tvw /opt/usr/share/.tvw; echo cleaned -> cleaned
   there and the command substitution never returned. The alternative is that
   the 60 s window closed before p2 mounted.
 * The two stray files from the write test are removed.
+
+### 5.13.2 Why the second stage did not run (established)
+
+From the root shell: the three processes still carrying the stage's command
+line are 1937 (parent 1, S), 1964 (parent 1937, S, in a restarted wait for a
+child) and 1969 (parent 1964, **D**). 1969 has not exec'd `ls` yet. Bash
+expands `/opt/media/*/stage1.sh` in that fork before exec, and expanding the
+`*` means reading the trigger volume's root directory, whose `i_mutex`
+`iterate_dir` holds for the parked thread. Two of 1969's `/proc/<pid>/syscall`
+arguments are `0x68732e` (bytes `.sh`) and `0xa` (10 = `strlen("stage1.sh")`).
+
+Also in state D at that moment: `/usr/bin/storaged`, `/usr/bin/media-server`,
+`org.tizen.easysetup-daemon`, `com.samsung.tv.dotnet-policy-check`,
+`/usr/bin/sfpmd`, `/usr/bin/kfactoryd` and several kernel threads. The first
+two are explained by the lock; for the others this TV has no recorded idle
+baseline.
+
+Not exposed by this kernel: `/proc/<pid>/wchan`, `/proc/<pid>/stack`,
+`/proc/<pid>/task/<tid>/children`. `/proc/<pid>/syscall` is.
+
+Consequences for the session: reading the trigger volume's root blocks until
+reboot (so no glob under `/opt/media/*/`), USB mount/unmount handling is
+stuck, and the image's second stage can never complete here. If the image is
+rebuilt, the stage must name p2's mount point explicitly.

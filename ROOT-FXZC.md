@@ -69,20 +69,43 @@ cleaned
   hit nothing that mattered. It is still one boot.
 * **Both partitions are mounted**: `USBDriveA1` and `USBDriveA2` (which is
   which was not determined).
-* **The second stage did not run.** `/opt/usr/share/tvroot/` does not exist,
-  although its script only had to be found on p2 within 60 s and p2 is
-  mounted. Cause not determined. The stage's search is
-  `ls /opt/media/*/stage1.sh`, and the glob includes the trigger volume's
-  mount point, whose root directory the parked thread holds locked
-  (`iterate_dir`'s `i_mutex`, and whatever `exfat_iterate` took). The
-  hypothesis is that this `ls` blocked on `USBDriveA1` and the command
-  substitution never returned. It fits the facts; it was not tested. To
-  test it, find the helper's `bash -c` process and look at its child:
-  a `ls` in uninterruptible sleep confirms it; no such process means the
-  60 s window simply expired before p2 was mounted.
-  Either way, **on this TV the upstream way of running a p2 script does not
-  work as built**; scripts have to be brought in another way.
+* **The second stage did not run, and the reason is established** (below):
+  bash's expansion of the stage's search pattern reads the trigger volume's
+  root directory, which the parked thread holds locked. **On this TV the
+  upstream way of running a p2 script does not work as built**; scripts have
+  to be brought in another way.
 * The two stray files are removed.
+
+### Why the second stage did not run (established from the root shell)
+
+The stage's search is `ls /opt/media/*/stage1.sh`. Three processes still
+carry the stage's command line:
+
+```
+1937  ppid 1     state S   <- the helper bash -c, waiting for a child
+1964  ppid 1937  state S   <- a fork, in a restarted wait for a child
+1969  ppid 1964  state D   <- a fork of that, in uninterruptible sleep
+```
+
+1969 has not run `ls` yet (a process that has shows that program's name).
+What bash does in that fork first is expand `/opt/media/*/stage1.sh`, and
+expanding `*` means reading every directory that matches, one of which is
+the trigger volume's root. Two of 1969's syscall arguments are `0x68732e`
+and `0xa`: the bytes `.sh`, and 10, the length of `stage1.sh`.
+
+`iterate_dir` takes the directory's `i_mutex` and the parked thread never
+releases it, so that read does not return. Two TV services were in
+uninterruptible sleep at the same moment, `/usr/bin/storaged` and
+`/usr/bin/media-server`, which is what touching the volume does to them.
+
+What this kernel does not expose, so nobody tries again: `/proc/<pid>/wchan`,
+`/proc/<pid>/stack`, `/proc/<pid>/task/<tid>/children`. `/proc/<pid>/syscall`
+exists.
+
+Also in state `D` at that moment, cause not determined (this TV's idle state
+was never recorded): `org.tizen.easysetup-daemon`,
+`com.samsung.tv.dotnet-policy-check`, `/usr/bin/sfpmd`, `/usr/bin/kfactoryd`,
+and several kernel threads.
 
 ## Session notes
 
@@ -100,10 +123,14 @@ cleaned
 * The shell is a background `bash -i` holding the socket. Closing `nc`
   ends it. The trigger fires on **every** boot while the stick is in, so
   with a listener up, a root shell arrives at each boot.
-* The hijacked thread is parked in `schedule_timeout` forever, holding the
-  trigger volume's locks (upstream's design; a clean-return stage
-  boot-looped a Q85R). Anything that later touches that volume may hang in
-  uninterruptible sleep. For a clean state, reboot without the stick.
+* **Anything that reads the trigger volume's root directory blocks until
+  reboot.** That includes a shell glob under `/opt/media/*/`. `storaged` and
+  `media-server` are blocked this way for the rest of the boot: another USB
+  drive will not mount, and the TV's own "remove USB" action will hang.
+  Don't browse the stick on the TV. For a clean state, reboot without the
+  stick.
+* The hijacked thread is parked in `schedule_timeout` forever (upstream's
+  design; a clean-return stage boot-looped a Q85R).
 
 ## Not done in this run
 
